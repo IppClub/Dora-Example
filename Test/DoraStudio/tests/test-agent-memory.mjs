@@ -27,13 +27,14 @@ try {
 const source = await readFile('../Assets/Script/Lib/Agent/DoraAgent.ts', 'utf8');
 const ast = ts.createSourceFile('DoraAgent.ts', source, ts.ScriptTarget.Latest, true);
 const names = ['maybeCompressHistory', 'compactActiveHistory', 'getActiveConversationMessages',
-  'getActiveRealMessageCount', 'getUnconsolidatedMessages', 'applyCompressedSessionState'];
+  'getActiveRealMessageCount', 'getUnconsolidatedMessages', 'applyCompressedSessionState',
+  'commitCompressedSessionState', 'planDecisionRequest', 'decisionTools'];
 const functions = ast.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text));
 assert.equal(functions.length, names.length);
 const code = ts.transpileModule(functions.map(node => node.getText(ast)).join('\n'), {
   compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None},
 }).outputText;
-function setup({count = 50, chunk = 15, fixed = 0, growMemory = false, carry = false} = {}) {
+function setup({count = 50, chunk = 15, fixed = 0, growMemory = false, carry = false, fail = false} = {}) {
   const events = [], targets = [], persisted = [];
   let calls = 0;
   const shared = {
@@ -43,6 +44,7 @@ function setup({count = 50, chunk = 15, fixed = 0, growMemory = false, carry = f
     memory: {compressor: {compress: async (messages, options, tries, mode, context) => {
       calls++;
       targets.push(context.targetTokens);
+      if (fail) return {success: false, compressedCount: 0, error: 'fixture provider failure'};
       if (growMemory) fixed += chunk * 1000;
       const prefix = typeof shared.carryMessageIndex === 'number' ? 1 : 0;
       return {success: true, compressedCount: Math.min(chunk, messages.length - prefix) + prefix,
@@ -57,7 +59,10 @@ function setup({count = 50, chunk = 15, fixed = 0, growMemory = false, carry = f
     buildAgentSystemPrompt: () => '', getDecisionToolSchemaText: () => '', getDecisionDisabledAgentTools: () => [],
     AgentToolRegistry: {buildDecisionToolSchema: () => []}, AgentConfig: {AGENT_LIMITS: {}},
     AgentRuntimePolicy: {getUncoveredConversationMessages: (messages, start) => messages.slice(start)},
-    AgentUtils: {Log() {}, fitMessagesToContext: messages => ({originalTokens: messages.length * 1000 + fixed, budgetTokens: 24000})},
+    AgentUtils: {Log() {}, planAgentDecisionRequest: (messages, options) => ({
+      messagesTokens: messages.length * 1000 + fixed, inputBudget: 24000, contextWindow: 32000, options,
+    })},
+    canUsePrefixHandoff: () => false,
     emitAgentEvent: (_, event) => events.push(event),
     getMemoryCompressionStartReason: () => 'start', getMemoryCompressionSuccessReason: () => 'success',
     getMemoryCompressionFailureReason: (_, error) => error, summarizeHistoryEntryPreview: text => text,
@@ -75,7 +80,15 @@ await nearBudget.context.maybeCompressHistory(nearBudget.shared);
 assert.equal(nearBudget.calls(), 0, 'do not compact while the request still fits the effective input budget');
 const atBudget = setup({count: 24});
 await atBudget.context.maybeCompressHistory(atBudget.shared);
-assert.equal(atBudget.calls(), 1, 'compact at the exact effective input budget boundary');
+assert.equal(atBudget.calls(), 0, 'a request at the effective input budget still fits');
+const overBudget = setup({count: 25});
+await overBudget.context.maybeCompressHistory(overBudget.shared);
+assert.equal(overBudget.calls(), 1, 'compact once the request exceeds its effective input budget');
+const failed = setup({count: 25, fail: true});
+await assert.rejects(failed.context.maybeCompressHistory(failed.shared), /fixture provider failure/);
+assert.equal(failed.shared.lastConsolidatedIndex, 0);
+assert.equal(failed.shared.messages.length, 25);
+assert.deepEqual(failed.persisted, [], 'failed compaction must preserve the active boundary');
 const normal = setup();
 await normal.context.maybeCompressHistory(normal.shared);
 assert.equal(normal.calls(), 2);

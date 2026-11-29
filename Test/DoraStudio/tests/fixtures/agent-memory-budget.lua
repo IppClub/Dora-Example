@@ -172,11 +172,12 @@ modelMode = 'cancel'
 result = compress(c, options, history(3, 1000), {stopToken = {stopped = false}})
 assert(not result.success and writes == 0 and archives == 0)
 
--- Existing raw-archive recovery remains explicit for actual model failures.
+-- A provider failure must preserve active history so the same input can be retried.
 c, options = fixture(64000, 8000)
 modelMode = 'failure'
 result = compress(c, options, history(3, 1000))
-assert(result.success and result.fallbackArchived and archives == 1)
+assert(not result.success and result.compressedCount == 0 and writes == 0 and archives == 0,
+  'failed compaction must preserve active history')
 
 -- The HTTP path rejects impossible output/context combinations before transport.
 c, options, config = fixture(64000, 64000)
@@ -197,7 +198,7 @@ end
 local scoped = await(M.compactSessionMemoryScope({projectDir = 'fixture', llmConfig = config}))
 M.MemoryCompressor.prototype.____constructor = constructor
 assert(scoped.success and consolidated == #scopeMessages and #requests > 3)
-print('Native Lua memory budget regressions passed (full history coverage, packing, provider options, tool boundaries, XML fallback, cancellation, raw archive, invalid output reserve).')
+print('Native Lua memory budget regressions passed (full history coverage, packing, provider options, tool boundaries, XML fallback, cancellation, failure preserves history, invalid output reserve).')
 
 local V = require('Agent.Tool.Validation')
 assert(V.validateAgentToolInput('write_file', {path='game.ts',new_str='content'}).success)
