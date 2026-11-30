@@ -34,6 +34,21 @@ test('source import prefers authored entry over its generated Lua sibling',()=>{
  assert.equal(restoreDoraArchive(pair,'pair.zip').snapshot.entry,'init.ts');
  assert.equal(restoreDoraPackage({manifest:{title:'pair'},files:pair}).snapshot.entry,'init.ts');
 });
+test('gallery imports expose Python and XML resources as editable text and preserve binary payloads', () => {
+  const xml = '\ufeff<Model />\r\n';
+  const files = [
+    {path: 'init.lua', data: encoder.encode('return 1')},
+    {path: 'tools/generate.py', data: encoder.encode('print("归灯")')},
+    ...['model', 'clip', 'par'].map(ext => ({path: 'assets/demo.' + ext, data: encoder.encode(xml)})),
+    {path: 'assets/binary.model', data: new Uint8Array([0, 65])},
+    {path: 'assets/binary.par', data: new Uint8Array([255, 254])},
+  ];
+  for (const {snapshot} of [restoreDoraArchive(files, 'sample.zip'), restoreDoraPackage({manifest: {title: 'Demo'}, files})]) {
+    assert.equal(snapshot.files[1].text, 'print("归灯")');
+    for (const resource of snapshot.files.slice(2, 5)) assert.equal(resource.text, xml);
+    for (const i of [5, 6]) assert.deepEqual(snapshot.files[i].bytes, files[i].data);
+  }
+});
 function files(patch = {}) {
   return [{ path: '.studio/project.json', data: encoder.encode(JSON.stringify({
     format: 'dora-studio-project', version: 1, name: '备份', entry: 'main.ts',
