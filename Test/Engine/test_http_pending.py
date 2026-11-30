@@ -9,6 +9,7 @@ root = Path(os.environ.get('DORA_ENGINE_ROOT', Path.cwd())).resolve()
 source = (root / 'Source/Http/HttpServer.cpp').read_text()
 pending = source[source.index('template <class T>\nclass PendingLogicResult'):source.index('\nHttpServer::HttpServer()')]
 make_request = source[source.index('static HttpServer::Request make_request('):source.index('\nstatic bool valid_static_path')]
+has_local_access = 'HttpPolicy::Access' in make_request.split('{', 1)[0]
 prefix = r'''
 #include <atomic>
 #include <cassert>
@@ -23,6 +24,10 @@ prefix = r'''
 #include <string_view>
 #include <thread>
 #include <vector>
+#ifdef DORA_TEST_LOCAL_ACCESS
+#include "Http/HttpOriginPolicy.h"
+namespace HttpPolicy = Dora::HttpPolicy;
+#endif
 using namespace std::chrono_literals;
 #define r_cast reinterpret_cast
 using Slice = std::string_view;
@@ -44,6 +49,7 @@ constexpr double LogicDispatchTimeoutSeconds=10;
 struct HttpServer { struct Request {
  std::shared_ptr<void> storage;
  Slice method,path; std::vector<Slice> headers,params; Slice contentType,body;
+ bool localAccess = false;
 }; };
 struct Header {const char* name; const char* value;};
 struct DoraXrtHttpServerRequest {const char* methodText; const char* path; const char* target; size_t headerCount; Header* headers; const void* body; size_t bodyLen;};
@@ -65,7 +71,13 @@ int main() {
  HttpServer::Request saved;
  {std::string method="POST",path="/owned",body(4096,'b'),headerName="X-Test",headerValue="owned header";Header headers[]={{headerName.c_str(),headerValue.c_str()}};
   DoraXrtHttpServerRequest native{method.c_str(),path.c_str(),"/?q=copied",1,headers,body.data(),body.size()};
-  auto request=make_request(&native);saved=request;
+#ifdef DORA_TEST_LOCAL_ACCESS
+  saved=make_request(&native,HttpPolicy::Access::Local);
+  assert(saved.localAccess);
+  assert(!make_request(&native,HttpPolicy::Access::Authenticate).localAccess);
+#else
+  saved=make_request(&native);
+#endif
   method.assign(100,'x');path.assign(100,'x');body.assign(9000,'x');headerName.assign(100,'x');headerValue.assign(100,'x');}
  assert(saved.method=="POST" && saved.path=="/owned" && saved.body==std::string(4096,'b'));
  assert(saved.headers[0]=="X-Test" && saved.headers[1]=="owned header" && saved.params[1]=="copied query");
@@ -76,5 +88,6 @@ with tempfile.TemporaryDirectory(prefix='dora-http-pending-') as temp:
     cpp = Path(temp) / 'test.cpp'
     exe = Path(temp) / 'test'
     cpp.write_text(prefix + pending + make_request + main)
-    subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-pthread', '-fsanitize=address,undefined', '-fno-omit-frame-pointer', str(cpp), '-o', str(exe)], check=True)
+    access_flags = ['-DDORA_TEST_LOCAL_ACCESS', '-I', str(root / 'Source')] if has_local_access else []
+    subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-pthread', '-fsanitize=address,undefined', '-fno-omit-frame-pointer', *access_flags, str(cpp), '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True, timeout=15)
