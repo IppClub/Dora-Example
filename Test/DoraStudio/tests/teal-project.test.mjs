@@ -47,6 +47,25 @@ test('Lua checking preserves sources and blocks invalid runtime inputs without r
   assert.equal(failed.diagnostics[0].code, 'lua-syntax');
   assert.equal(failed.diagnostics[0].message, 'unexpected symbol（行 1）');
 });
+test('manual Lua builds retain warnings from every file and still block syntax errors', async () => {
+  const snapshot = {version:1, projectId:'game', revision:0, entry:'init.lua', files:[
+    {path:'init.lua', kind:'text', text:'return 1'}, {path:'model.lua', kind:'text', text:'return 2'},
+  ]};
+  const check = type => ({path}) => ({
+    success:false, message:'checker reported diagnostics',
+    diagnostics:[{type:path==='init.lua'?'warning':type, path, line:1, column:1, message:'diagnostic'}],
+  });
+  const built = await compileTealProject(snapshot, check('warning'), {checkLua:true});
+  assert.equal(built.success, true);
+  assert.deepEqual(built.snapshot, snapshot);
+  assert.deepEqual(built.diagnostics.map(d => [d.path,d.severity]), [['init.lua','warning'],['model.lua','warning']]);
+  const failed = await compileTealProject(snapshot, check('syntax'), {checkLua:true});
+  assert.equal(failed.success, false);
+  assert.equal(failed.snapshot, undefined);
+  assert.deepEqual(failed.diagnostics.map(d => d.severity), ['warning','error']);
+  const infrastructureFailure = await compileTealProject(snapshot, async () => ({success:false,message:'worker failed'}), {checkLua:true});
+  assert.equal(infrastructureFailure.success, false);
+});
 test('Teal project never returns partial output after failure, cancellation or source collision', async () => {
   let count = 0;
   const failed = await compileTealProject(project(), async () => (++count === 1 ? {success:true,code:'return 1'} : {success:false,message:'type error'}));
