@@ -38,9 +38,15 @@ try {
   const remixContext = await browser.newContext();
   const remixPage = await remixContext.newPage();
   const galleryPage = await remixContext.newPage();
-  const galleryURL = new URL('../play/?game=cloud-cruise',studio);
-  await Promise.all([remixPage.goto(home.href),galleryPage.goto(galleryURL.href)]);
-  const homepageRemix = remixPage.locator('#remix a[href*="sample=cloud-cruise"]');
+  await remixPage.goto(home.href);
+  const homepageRemix = remixPage.locator('#remix a[href*="sample="]');
+  const gameId = new URL(await homepageRemix.getAttribute('href'), home).searchParams.get('sample');
+  const galleryURL = new URL('../play/',studio);
+  const {games} = await (await remixContext.request.get(new URL('catalog.json',galleryURL).href)).json();
+  const featured = games.find(game=>game.id===gameId);
+  assert.ok(featured?.remix?.editorFile);
+  galleryURL.searchParams.set('game',gameId);
+  await galleryPage.goto(galleryURL.href);
   const galleryRemix = galleryPage.getByRole('link',{name:'Remix in Studio',exact:true});
   await Promise.all([homepageRemix.waitFor(),galleryRemix.waitFor()]);
   await Promise.all([homepageRemix.click(),galleryRemix.click()]);
@@ -49,16 +55,17 @@ try {
   const remixEditor = remixApp.getByRole('textbox',{name:'项目代码'});
   const galleryEditor = galleryApp.getByRole('textbox',{name:'Project code'});
   await Promise.all([remixEditor.waitFor(),galleryEditor.waitFor()]);
-  assert.equal(await remixApp.locator('.files button.active').getAttribute('aria-label'),'FlightModel.ts');
+  assert.equal(await remixApp.locator('.files button.active').getAttribute('aria-label'),featured.remix.editorFile);
   const initialModel = await remixEditor.inputValue();
-  assert.match(initialModel,/export const STARTING_GATE_GAP = 124;/);
+  assert.ok(initialModel.trim());
   const projectId = await remixApp.locator('.project-link.active').getAttribute('title');
   assert.ok(projectId);
   assert.equal(await galleryApp.locator('.project-link.active').getAttribute('title'),projectId,
     'Concurrent homepage and gallery remixes must open the same local project ID');
   await remixPage.waitForURL(url => url.pathname.replace(/\/$/,'')===zhStudio.pathname.replace(/\/$/,'')&&!url.searchParams.has('sample'));
 
-  const savedModel = initialModel.replace('STARTING_GATE_GAP = 124','STARTING_GATE_GAP = 180');
+  const comment = featured.remix.editorFile.endsWith('.lua')?'--':'//';
+  const savedModel = initialModel + `\n${comment} homepage remix regression\n`;
   await remixEditor.fill(savedModel);
   await remixApp.getByRole('button',{name:'保存项目',exact:true}).click();
   await remixApp.locator('.project-header [role=status]').filter({hasText:'更新于'}).waitFor();

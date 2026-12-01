@@ -60,7 +60,17 @@ assert.deepEqual(directories('games'), [...ids].sort(), 'gallery game directorie
 if (process.argv[3]) {
 	const demo = path.resolve(process.argv[3]);
 	const expected = fs.readdirSync(demo, {withFileTypes:true}).filter(item => item.isDirectory() && !item.name.startsWith('.')).map(item => item.name).sort();
-	assert.deepEqual(catalog.games.map(game => game.title).sort(), expected, 'published gallery must contain every Dora-Demo game');
+	const showcase = catalog.games.find(game => game.id === 'signal-run');
+	if (catalog.exampleCommit || process.argv[4]) {
+		assert.match(catalog.exampleCommit, /^[0-9a-f]{40}$/);
+		assert.equal(showcase?.title, 'Signal Run');
+		assert.equal(showcase?.source, `https://github.com/ippclub/Dora-Example/tree/${catalog.exampleCommit}/Example/SignalRun`);
+		assert.equal(showcase?.remix?.editorFile, 'Relay.lua');
+		if (process.argv[4]) assert.deepEqual(file('games/signal-run/cover.jpg'),
+			fs.readFileSync(path.join(process.argv[4], 'Example/SignalRun/Image/banner.jpg')));
+		expected.push('Signal Run');
+	}
+	assert.deepEqual(catalog.games.map(game => game.title).sort(), expected.sort(), 'published gallery must contain all expected games');
 }
 file('LICENSE-Dora-Demo');
 console.log(`[INFO] Gallery deployment verified: one player, ${ids.size} games, ${count} verified assets (${root})`);
