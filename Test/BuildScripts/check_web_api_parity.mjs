@@ -40,6 +40,7 @@ const exclusions = {
 	'Surface3D': '3D nodes excluded',
 	'Application.testNames': 'native test registry excluded',
 	'Application.runTest': 'native test registry excluded',
+	'Audio.encodeOgg': 'native WAV-to-Ogg file export is excluded from the Web Player',
 	'ubox': 'native object-debugging helper excluded',
 	'yarncompile': 'Yarn compiler excluded',
 	'bgfxProbeDraw': 'native diagnostic probe excluded',
