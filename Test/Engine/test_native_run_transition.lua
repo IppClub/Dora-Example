@@ -84,7 +84,11 @@ local path = setmetatable({getPath=function(_,p) return p:match('^(.*)/') end,
  getExt=function() return 'lua' end,replaceExt=function(_,p) return p:gsub('%.lua$','') end},
  {__call=function(_,...)return table.concat({...},'/')end})
 local env=setmetatable({HttpServer={postSchedule=function(_,route,fn)assert(route=='/run');handler=fn end},
- Content={isAbsolutePath=function()return true end,exist=function()return true end,isdir=function()return true end},
+ Content={
+  isAbsolutePath=function(_,p) return p:sub(1,1)=='/' end,
+  exist=function(_,p) return p=='/game' or p=='/game/init.lua' or p=='/game/project.godot' end,
+  isdir=function(_,p) return p=='/game' end,
+ },
  Path=path,getProjectDirFromFile=function()return '/game' end,
  require=function(name)
   if name=='Script.Dev.Entry' then return entry end
