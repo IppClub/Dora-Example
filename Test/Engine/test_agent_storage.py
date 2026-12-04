@@ -257,6 +257,47 @@ def lua_value(value):
     return repr(value)
 
 
+REQUEST_ID_SCENARIOS = r'''
+local databaseModule = "Agent.Storage.Database"
+if require(databaseModule).getOrCreateSessionRequestId then
+ local DB = require("Dora").DB
+ local function exec(sql) assert(DB:exec(sql) >= 0, sql) end
+ local function reloadStorage()
+  package.loaded[databaseModule] = nil
+  local storage = require(databaseModule)
+  assert(storage.isAgentStorageReady(), storage.getAgentStorageError())
+  return storage
+ end
+ local previousId
+ for _, version in ipairs({1, 2}) do
+  local databasePath = TEST_PROFILE .. "/legacy-v" .. version .. ".db"
+  local function attachLegacyDatabase()
+   assert(DB:exec("ATTACH DATABASE ? AS agent", {databasePath}) >= 0)
+  end
+  exec("DETACH DATABASE agent")
+  attachLegacyDatabase()
+  reloadStorage()
+  exec("ALTER TABLE agent.AgentSession DROP COLUMN request_session_id")
+  if version == 1 then exec("DROP TABLE agent.AgentSessionInput") end
+  exec("PRAGMA agent.user_version = " .. version)
+  exec("INSERT INTO agent.AgentSession(id,project_root,title,created_at,updated_at) VALUES(1,'/fixture','Existing session',1,1)")
+  local storage = reloadStorage()
+  local id = storage.getOrCreateSessionRequestId(1)
+  assert(id and #id == 32 and id:match("^[a-f0-9]+$"), "expected a random request identity")
+  assert(id ~= previousId, "independent databases reused a request identity for session 1")
+  exec("DETACH DATABASE agent")
+  attachLegacyDatabase()
+  storage = reloadStorage()
+  assert(storage.getOrCreateSessionRequestId(1) == id, "request identity changed after reopening storage")
+  assert(storage.getOrCreateSessionRequestId(2) == nil, "allocated identity for a missing session")
+  assert(DB:query("SELECT title FROM agent.AgentSession WHERE id=1")[1][1] == "Existing session")
+  previousId = id
+ end
+ print("PASS: v1/v2 migration preserves sessions and request IDs are durable and distinct across databases")
+end
+'''
+
+
 def sqlite_fixture(temp):
     connection = sqlite3.connect(':memory:')
     # Compatible boundary representation for the production codec's probe;
@@ -264,7 +305,7 @@ def sqlite_fixture(temp):
     connection.create_function('dora_compress_text', 1, lambda s: zlib.compress(s.encode()) if len(s.encode()) >= 512 else s)
     connection.create_function('dora_decompress_text', 1, lambda s: zlib.decompress(s).decode() if isinstance(s, bytes) else s)
     source = temp / 'fixture.lua'
-    source.write_text('ENGINE_ROOT=' + lua_value(str(ROOT)) + '\nTEST_PROFILE=' + lua_value(str(temp)) + '\nTEST_PROJECT="/fixture"\n' + ADAPTER + SCENARIOS + UI_SCENARIOS + '\nfor i=1,10 do TEST_TICK(60000+i) end;assert(TEST_UI_FINISHED and TEST_CALLBACK_COUNT()==0)\n')
+    source.write_text('ENGINE_ROOT=' + lua_value(str(ROOT)) + '\nTEST_PROFILE=' + lua_value(str(temp)) + '\nTEST_PROJECT="/fixture"\n' + ADAPTER + SCENARIOS + UI_SCENARIOS + '\nfor i=1,10 do TEST_TICK(60000+i) end;assert(TEST_UI_FINISHED and TEST_CALLBACK_COUNT()==0)\n' + REQUEST_ID_SCENARIOS)
     proc = subprocess.Popen([os.environ.get('DORA_LUA', 'lua'), str(source)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
         for line in proc.stdout:

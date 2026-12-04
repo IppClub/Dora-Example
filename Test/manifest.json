@@ -363,6 +363,10 @@
       "path": "Test/WebIDE/test-file-search-index.mjs"
     },
     {
+      "source": "Tools/dora-dora/scripts/test-file-tree-drag.mjs",
+      "path": "Test/WebIDE/test-file-tree-drag.mjs"
+    },
+    {
       "source": "Tools/dora-dora/scripts/test-first-project-tour.mjs",
       "path": "Test/WebIDE/test-first-project-tour.mjs"
     },
@@ -389,6 +393,10 @@
     {
       "source": "Tools/dora-dora/scripts/test-log-buffer.mjs",
       "path": "Test/WebIDE/test-log-buffer.mjs"
+    },
+    {
+      "source": "Tools/dora-dora/scripts/test-opencode-go.mjs",
+      "path": "Test/WebIDE/test-opencode-go.mjs"
     },
     {
       "source": "Tools/dora-dora/scripts/test-resource-tree-sync.mjs",
