@@ -51,6 +51,7 @@
     "test_web_ogv_harness",
     "test_gui_single_instance",
     "test_read_sync",
+    "test_ide_webview_profile",
     "test_bootstrap_lua_load",
     "test_native_run_transition",
     "test_xmake_native_tasks",

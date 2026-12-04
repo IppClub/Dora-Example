@@ -20,6 +20,7 @@
     "test_lualib_utf8_trim",
     "check_ci_test_coverage.test",
     "test_read_sync",
+    "test_ide_webview_profile",
     "test_bootstrap_lua_load",
     "test_native_run_transition",
     "test_xmake_native_tasks"
