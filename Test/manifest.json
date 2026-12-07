@@ -563,6 +563,34 @@
       "path": "Test/Engine/test_cli_windows_spawn.py"
     },
     {
+      "source": "Tools/Tests/test_callback_traceback.py",
+      "path": "Test/Engine/test_callback_traceback.py"
+    },
+    {
+      "source": "Tools/Tests/WebPTextures/fixtures.py",
+      "path": "Test/WebPTextures/fixtures.py"
+    },
+    {
+      "source": "Tools/Tests/WebPTextures/main.cpp",
+      "path": "Test/WebPTextures/main.cpp"
+    },
+    {
+      "source": "Tools/Tests/WebPTextures/runtime.lua",
+      "path": "Test/WebPTextures/runtime.lua"
+    },
+    {
+      "source": "Tools/Tests/WebPTextures/xmake.lua",
+      "path": "Test/WebPTextures/xmake.lua"
+    },
+    {
+      "source": "Tools/Tests/WebPTextures/run_engine.py",
+      "path": "Test/Engine/test_webp_textures_engine.py"
+    },
+    {
+      "source": "Tools/Tests/WebPTextures/README.md",
+      "path": "Test/WebPTextures/README.md"
+    },
+    {
       "source": "Tools/tests/emoji-label.lua",
       "path": "Test/Engine/emoji-label.lua"
     },

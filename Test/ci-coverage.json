@@ -69,6 +69,8 @@
     "test_native_agent_lifecycle",
     "test_cli_utf8_paths",
     "test_cli_windows_spawn",
+    "test_callback_traceback",
+    "test_webp_textures_engine",
     "test-agent-input-browser"
   ],
   "triggerInputs": {
