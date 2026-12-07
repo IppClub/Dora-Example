@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Exercise native callback tracebacks. Requires a matching Dora compiler service."""
+"""Exercise native callback tracebacks with a matching Dora compiler service.
+
+On desktop platforms with one GUI instance per user, run with --compile-only,
+stop the compiler service, and resume with --skip-compile and the same --output.
+"""
 import argparse
 import json
 import os
@@ -92,31 +96,42 @@ def main():
     parser.add_argument("--assets", type=Path, default=ROOT / "Assets")
     parser.add_argument("--port", default="8866")
     parser.add_argument("--output", type=Path)
+    phase = parser.add_mutually_exclusive_group()
+    phase.add_argument("--compile-only", action="store_true")
+    phase.add_argument("--skip-compile", action="store_true")
     args = parser.parse_args()
+    if (args.compile_only or args.skip_compile) and args.output is None:
+        parser.error("--output is required when running one phase")
     executable = args.executable.resolve()
     assets = args.assets.resolve()
     env = {k: v for k, v in os.environ.items() if k.lower() not in {
         "http_proxy", "https_proxy", "all_proxy", "no_proxy"}}
     directory = args.output or Path(tempfile.mkdtemp(prefix="dora-callback-trace-"))
     directory.mkdir(parents=True, exist_ok=True)
-    # Keep modules outside the asset root, with a path exceeding Lua's short_src limit.
-    project = directory / "external-typescript-project-with-a-long-source-path"
-    project.mkdir()
-    (project / "async-error.ts").write_text(TS_CALLBACK, encoding="utf-8")
-    (project / "sync-error.ts").write_text(TS_SYNC, encoding="utf-8")
-    (project / "init.ts").write_text("export {};\n", encoding="utf-8")
-    command = [str(executable), "--asset", str(assets), "cli", "build", "--lang", "ts",
-               "-p", str(project), "--port", args.port, "--timeout", "90", "--json"]
-    build = subprocess.run(command, env=env, capture_output=True, text=True, timeout=100)
-    (directory / "build.stdout.json").write_text(build.stdout, encoding="utf-8")
-    assert build.returncode == 0, (build.returncode, build.stdout, build.stderr)
-    assert json.loads(build.stdout)["success"], build.stdout
+    # Exercise dotted directory names and paths exceeding Lua's short_src limit.
+    project = directory / "external.typescript-project-with-a-long-source-path"
+    if not args.skip_compile:
+        project.mkdir()
+        (project / "async-error.ts").write_text(TS_CALLBACK, encoding="utf-8")
+        (project / "sync-error.ts").write_text(TS_SYNC, encoding="utf-8")
+        (project / "init.ts").write_text("export {};\n", encoding="utf-8")
+        command = [str(executable), "--asset", str(assets), "cli", "build", "--lang", "ts",
+                   "-p", str(project), "--port", args.port, "--timeout", "90", "--json"]
+        build = subprocess.run(command, env=env, capture_output=True, text=True, timeout=100)
+        (directory / "build.stdout.json").write_text(build.stdout, encoding="utf-8")
+        assert build.returncode == 0, (build.returncode, build.stdout, build.stderr)
+        assert json.loads(build.stdout)["success"], build.stdout
     for name in ("async-error", "sync-error"):
         assert (project / f"{name}.lua").is_file(), name
+    if args.compile_only:
+        print(f"PASS: callback fixtures compiled; {directory}")
+        return
     (project / "lua-error.lua").write_text(
         'return function()\n    error("TRACEBACK_LUA_CALLBACK")\nend\n', encoding="utf-8")
     runtime = directory / "runtime"
-    (runtime / "Script").mkdir(parents=True)
+    (runtime / "Script").mkdir(parents=True, exist_ok=True)
+    result_path = runtime / "result.json"
+    result_path.unlink(missing_ok=True)
     (runtime / "Script/init.lua").write_text(LUA, encoding="utf-8")
     (runtime / "config.json").write_text(json.dumps({
         "assets": assets.as_posix(), "project": project.resolve().as_posix(),
@@ -133,7 +148,6 @@ def main():
     with (directory / "engine.log").open("w", encoding="utf-8") as log:
         subprocess.run([str(runtime_executable), "--asset", str(runtime)], env=env,
                        cwd=runtime, stdout=log, stderr=log, timeout=45, check=True)
-    result_path = runtime / "result.json"
     assert result_path.is_file(), (directory / "engine.log").read_text(encoding="utf-8")[-6000:]
     result = json.loads(result_path.read_text(encoding="utf-8"))
     messages = result["messages"]
