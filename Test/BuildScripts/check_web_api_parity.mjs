@@ -33,7 +33,6 @@ const exclusions = {
 	'Git': 'native Git workspace integration is excluded',
 	'HttpServer': 'browser cannot host the native HTTP server',
 	'Process': 'browser cannot spawn native local processes',
-	'Cache': 'aggregate cache API pulls in excluded 3D/Wasm loaders',
 	'Wasm': 'Wasm script runtime excluded',
 	'teal': 'Teal editor/compiler excluded',
 	'xml': 'XML compiler excluded',
@@ -64,8 +63,13 @@ if (process.argv[2] === '--emit') {
 	if (featuresIndex >= 0) {
 		const features = JSON.parse(fs.readFileSync(process.argv[featuresIndex + 1], 'utf8'));
 		if (typeof features.modules?.musicGenerator !== 'boolean') throw new Error('Missing music feature declaration');
+		if (typeof features.modules.model3D !== 'boolean') throw new Error('Missing Model3D feature declaration');
 		if (!features.modules.musicGenerator) {
 			const index = names.indexOf('Dora.Audio.renderMusicAsync');
+			if (index >= 0) names.splice(index, 1);
+		}
+		if (!features.modules.model3D) {
+			const index = names.indexOf('Dora.Cache.loadAsync');
 			if (index >= 0) names.splice(index, 1);
 		}
 	}
