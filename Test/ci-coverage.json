@@ -37,6 +37,7 @@
     "studio"
   ],
   "addedCases": [
+    "test_http_connection_failure",
     "test_http_static_path",
     "test-editor-debounce",
     "check_ci_test_coverage.test",
