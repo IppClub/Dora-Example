@@ -51,3 +51,20 @@ Android 启动日志与暖缓存路径均使用该版本（缓存版本来自实
 `test_runtime_version_guards.py` 纳入 CPU 协议回归，覆盖旧版误接受和 iOS 意外启动。
 旧 4.6 时钟参考及其封存工具保留历史含义；新版时钟验收不得复用旧参考，需重新采集。
 旧工程兼容测试中的 4.6 特征字段和来源审计的精确版本/摘要固定值保留。
+
+## Web mouse input
+
+Stage a Godot-enabled Web Player and its matching Godot runtime, then run from the
+engine checkout. Set `CROSS=1` to exercise a cross-site iframe, and use
+`DORA_PLAYWRIGHT_MODULE` if Playwright lives outside the test checkout.
+
+```sh
+DORA_WEB_GAME_PROFILE=dora-preset python3 "$DORA_TEST_REPO/Test/Godot/tests/web/prepare_dom_game.py" \
+  --fixture pointer --package /path/to/player --runtime-package /path/to/godot-runtime
+CROSS=1 node "$DORA_TEST_REPO/Test/Godot/tests/web/run_pointer_input.cjs" /path/to/player chrome
+node "$DORA_TEST_REPO/Test/Godot/tests/web/run_pointer_input.cjs" /path/to/player firefox
+```
+
+The fixture checks Godot's input events for click filtering, independent mouse
+buttons, modifiers, double-clicks, wheel directions, dragging across node and
+iframe boundaries, recovery from input cancellation, and touch deduplication.
