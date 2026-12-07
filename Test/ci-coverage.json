@@ -67,6 +67,7 @@
     "test_webide_services",
     "test_native_agent_lifecycle",
     "test_cli_utf8_paths",
+    "test_cli_windows_spawn",
     "test-agent-input-browser"
   ],
   "triggerInputs": {

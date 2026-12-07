@@ -555,6 +555,10 @@
       "path": "Test/Engine/test_cli_utf8_paths.py"
     },
     {
+      "source": "Tools/Tests/test_cli_windows_spawn.py",
+      "path": "Test/Engine/test_cli_windows_spawn.py"
+    },
+    {
       "source": "Tools/tests/emoji-label.lua",
       "path": "Test/Engine/emoji-label.lua"
     },
