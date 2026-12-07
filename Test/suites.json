@@ -86,6 +86,7 @@
     "test_http_origin_wire",
     "test_http_precompressed",
     "test_http_pool",
+    "test_http_connection_failure",
     "test_http_pending",
     "test_shutdown_watchdog",
     "test_http_static_path",

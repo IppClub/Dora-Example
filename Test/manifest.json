@@ -531,6 +531,10 @@
       "path": "Test/Engine/test_http_pool.py"
     },
     {
+      "source": "Tools/tests/test_http_connection_failure.py",
+      "path": "Test/Engine/test_http_connection_failure.py"
+    },
+    {
       "source": "Tools/tests/test_shutdown_watchdog.py",
       "path": "Test/Engine/test_shutdown_watchdog.py"
     },
