@@ -2,10 +2,13 @@
 set_project("WebPTextures")
 set_languages("cxx17")
 add_rules("mode.debug", "mode.release")
-local root = assert(os.getenv("DORA_ENGINE_ROOT"), "Set DORA_ENGINE_ROOT to the Dora-SSR checkout")
+local root = os.getenv("DORA_ENGINE_ROOT") or ""
 
 target("WebPTextures")
     set_kind("binary")
+    on_load(function ()
+        assert(os.getenv("DORA_ENGINE_ROOT"), "Set DORA_ENGINE_ROOT to the Dora-SSR checkout")
+    end)
     add_files("main.cpp")
     add_files(path.join(root, "Source/3rdParty/Zip/miniz.c"))
     add_includedirs(path.join(root, "Source/3rdParty/bimg/include"), path.join(root, "Source/3rdParty/bx/include"))
@@ -18,6 +21,8 @@ target("WebPTextures")
         if is_mode("debug") then add_defines("_ITERATOR_DEBUG_LEVEL=0") end
         set_runtimes(is_mode("debug") and "MTd" or "MT")
         add_syslinks("psapi")
+    elseif is_plat("macosx") then
+        add_frameworks("Foundation")
     elseif is_plat("linux") then
         add_syslinks("pthread", "dl")
     end

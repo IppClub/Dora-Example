@@ -7,8 +7,12 @@ decoder test as for the native libraries.
 
 ```sh
 python "$DORA_TEST_REPO/Test/WebPTextures/fixtures.py" build/webp-fixtures
-xmake f -P "$DORA_TEST_REPO/Test/WebPTextures" -p macosx -a arm64 -m release
-xmake run -P "$DORA_TEST_REPO/Test/WebPTextures" WebPTextures "$PWD/build/webp-fixtures"
+(
+  cd "$DORA_TEST_REPO/Test/WebPTextures"
+  xmake f -p macosx -a arm64 -m release
+  xmake build WebPTextures
+  xmake run WebPTextures "$DORA_ENGINE_ROOT/build/webp-fixtures"
+)
 xmake test-suite --repo="$DORA_TEST_REPO" --case=test_webp_textures_engine -- build/macosx/arm64/release/Dora build/webp-runtime
 ```
 
