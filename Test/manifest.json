@@ -551,6 +551,10 @@
       "path": "Test/Engine/test_http_access_native.py"
     },
     {
+      "source": "Tools/Tests/test_cli_utf8_paths.py",
+      "path": "Test/Engine/test_cli_utf8_paths.py"
+    },
+    {
       "source": "Tools/tests/emoji-label.lua",
       "path": "Test/Engine/emoji-label.lua"
     },

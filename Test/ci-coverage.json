@@ -66,6 +66,7 @@
     "test_webide_paid_models",
     "test_webide_services",
     "test_native_agent_lifecycle",
+    "test_cli_utf8_paths",
     "test-agent-input-browser"
   ],
   "triggerInputs": {
