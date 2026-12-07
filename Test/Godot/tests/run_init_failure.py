@@ -77,12 +77,11 @@ try:
     assert raw.count('GODOT_INIT_FAILURE begin=1') == 1
     assert raw.count('GODOT_INIT_FAILURE rejected=1') == 1
     expected = "GodotNode: alpha shader compilation failed: Shader entry point 'void main()' is not found."
-    assert raw.count(expected) == 1
-    assert raw.count('GodotNode Lua constructor failed') == 1
-    assert raw.count('GodotNode:') == 1
+    constructor_error = 'GodotNode Lua constructor failed'
+    # Lua tracebacks can echo the source line containing the assertion message.
     errors = [line for line in raw.splitlines() if re.search(r'ERROR:|WARNING:|\[(?:error|critical)\]', line)]
-    assert len(errors) == 2 and any(expected in line for line in errors) \
-        and any('GodotNode Lua constructor failed' in line for line in errors), 'Unexpected diagnostics outside the two injected errors'
+    assert len(errors) == 2 and any(line.endswith(expected) for line in errors) \
+        and any(line.endswith(constructor_error) for line in errors), 'Unexpected diagnostics outside the two injected errors'
     assert not re.search(r'BGFX LEAK:|C\+\+ objects leaks|Metal Validation Error|GODOT_NODE_TEST FAIL', raw)
     # This early-exit case must destroy GPU effects while their device lives,
     # without relying on any successful frame to initialize RendererManager.
@@ -100,9 +99,8 @@ try:
         assert raw.count(marker) == 1
         begin, end = raw.index('GODOT_INIT_FAILURE begin=1'), raw.index(marker)
         fault = raw[begin:end]
-        assert expected in fault and 'GodotNode Lua constructor failed' in fault
+        assert all(line in fault for line in errors)
         assert 'Godot Engine v' not in fault and 'GODOT_NODE_SCENE' not in fault
-        assert fault.count('GodotNode:') == 1
         phase = out / 'recovered'
         phase.mkdir()
         for image in out.glob('*.png'):
