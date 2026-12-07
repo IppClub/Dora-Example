@@ -110,6 +110,9 @@ def compile_driver(directory):
 
 
 def check_cli(engine, directory, refused_url, success_url, env):
+    project = directory / "project"
+    project.mkdir()
+    (project / "init.lua").write_text("-- HTTP failure regression project.\n", encoding="utf-8")
     script = directory / "failure.lua"
     script.write_text('''
 for i = 1, 20 do
@@ -124,11 +127,11 @@ return 0
     prefix = [str(engine.resolve()), "--asset", str(ROOT / "Assets"), "cli"]
     subprocess.run([*prefix, "--help"], env={**env, "DORA_CLI_SCRIPT": str(script)}, check=True, timeout=45)
     port = refused_url.split(":")[2].split("/")[0]
-    result = subprocess.run([*prefix, "status", "--port", port, "--timeout", "1", "--json"],
+    result = subprocess.run([*prefix, "status", "-p", str(project), "--port", port, "--timeout", "1", "--json"],
                             env=env, capture_output=True, text=True, timeout=15)
     assert result.returncode == 1, result
     assert json.loads(result.stdout)["code"] == "DORA_SERVICE_UNAVAILABLE", result.stdout
-    result = subprocess.run([*prefix, "doctor", "--port", port, "--timeout", "1"],
+    result = subprocess.run([*prefix, "doctor", "-p", str(project), "--port", port, "--timeout", "1"],
                             env=env, capture_output=True, text=True, timeout=15)
     assert result.returncode == 0 and "Service error:" in result.stdout, result
     print("PASS: real CLI status and doctor report unavailable service")
