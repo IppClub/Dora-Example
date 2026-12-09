@@ -88,18 +88,16 @@ local path = setmetatable({getPath=function(_,p) return p:match('^(.*)/') end,
 local env=setmetatable({HttpServer={postSchedule=function(_,route,fn)assert(route=='/run');handler=fn end},
  Content={
   isAbsolutePath=function(_,p) return p:sub(1,1)=='/' end,
-  exist=function(_,p) return p=='/game' or p=='/game/init.lua' or p=='/game/project.godot' end,
-  isdir=function(_,p) return p=='/game' end,
+  exist=function(_,p) return p=='/game' or p=='/game/init.lua' or p=='/source-only' end,
+  isdir=function(_,p) return p=='/game' or p=='/source-only' end,
  },
  Path=path,getProjectDirFromFile=function()return '/game' end,
+ isProjectRootDir=function(p) return p=='/game' end,
  require=function(name)
   if name=='Script.Dev.Entry' then return entry end
-  if name=='Script.Dev.GodotProject' then
-   return {find=function(directory) if directory=='/game' then return '/game/project.godot' end end}
-  end
   assert(name=='Script.Dev.RunTransition')
   return {waitForFrameAsync=function(_,id,expected)
-   calls=calls+1;assert(id==1 and expected)
+   calls=calls+1;assert(id==1 and not expected)
    return not failTransition,failTransition and 'Godot boot error' or nil
   end}
  end},{__index=_G})
@@ -121,7 +119,9 @@ for _,asProj in ipairs({true,false}) do
  assert(calls==1);supersede=false
 end
 calls,currentId=0,0
-local result=handler({body={file='/game/project.godot',waitForFrame=true}})
+local result=handler({body={file='/game',waitForFrame=true}})
 assert(result.success and calls==1)
-assert(launched.fileName=='/game/project.godot' and launched.workDir=='/game' and launched.runKind=='project')
+assert(launched.fileName=='/game/init' and launched.workDir=='/game' and launched.runKind=='project')
+result=handler({body={file='/source-only',asProj=true,waitForFrame=true}})
+assert(not result.success and result.err:find('init',1,true) and calls==1)
 print('PASS: production /run opts in only for embedded clients, preserves startup failures and captures run identity before yielding')
