@@ -2240,15 +2240,18 @@
     },
     {
       "source": "Tools/Tests/test_project_links.py",
-      "path": "Test/Engine/test_project_links.py"
+      "path": "Test/Engine/test_project_links.lua",
+      "runner": "xmake"
     },
     {
       "source": "Tools/Tests/test_content_read.py",
-      "path": "Test/Engine/test_content_read.py"
+      "path": "Test/Engine/test_content_read.lua",
+      "runner": "xmake"
     },
     {
       "source": "Tools/Tests/test_agent_binary_metadata.py",
-      "path": "Test/Agent/test_agent_binary_metadata.py"
+      "path": "Test/Agent/test_agent_binary_metadata.lua",
+      "runner": "xmake"
     },
     {
       "source": "Tools/Tests/AgentBinaryMetadataTests.ts",
@@ -2256,7 +2259,8 @@
     },
     {
       "source": "Tools/Tests/Model3D/test_base_color_pbr.py",
-      "path": "Test/Model3D/test_base_color_pbr.py"
+      "path": "Test/Model3D/test_base_color_pbr.lua",
+      "runner": "xmake"
     },
     {
       "source": "Tools/Tests/Model3D/BaseColorPbr.ts",

@@ -1,13 +1,8 @@
-#!/usr/bin/env python3
-"""Exercise native Content.read and its Lua binding with a built Dora executable."""
-import argparse
-import json
-from pathlib import Path
-import subprocess
-import tempfile
-import zipfile
+import("core.base.json")
+import("core.base.process")
+import("xmake_test", {rootdir = path.join(os.scriptdir(), "../support")})
 
-LUA = r'''
+local source = [=[
 local Content, App = Dora.Content, Dora.App
 local checks = 0
 local function equal(actual, expected, label)
@@ -54,46 +49,45 @@ Content:save(Content.assetPath .. "/result.json", ok and ('{"passed":true,"check
     or ('{"passed":false,"error":' .. string.format("%q", tostring(err)) .. '}'))
 App.devMode = false
 Dora.Director.systemScheduler:schedule(function() App:shutdown(); return true end)
-'''
+]=]
 
+function main(executable)
+    executable = path.absolute(assert(executable, "Usage: test_content_read -- /absolute/path/Dora"))
+    xmake_test.temporary(function (directory)
+        local root = path.join(directory, "assets")
+        local fixtures = path.join(directory, "zip")
+        os.mkdir(path.join(root, "Script"))
+        for _, folder in ipairs({"Stored", "Deflated", "assets"}) do
+            os.mkdir(path.join(fixtures, folder))
+        end
+        io.writefile(path.join(root, "Script/init.lua"), source)
+        local pattern = {}
+        for byte = 0, 255 do pattern[#pattern + 1] = string.char(byte) end
+        local data = string.rep(table.concat(pattern), 1024)
+        xmake_test.write_binary(path.join(root, "data.bin"), data)
+        io.writefile(path.join(root, "empty.bin"), "")
+        xmake_test.sparse_file(path.join(root, "large.bin"), "", 8 * 1024 ^ 3 + 4, "TAIL")
+        for _, name in ipairs({"Stored/MixedCase.bin", "Deflated/MixedCase.bin", "assets/data.bin"}) do
+            xmake_test.write_binary(path.join(fixtures, name), data)
+        end
+        io.writefile(path.join(fixtures, "empty-in-zip.bin"), "")
+        xmake_test.sparse_file(path.join(fixtures, "large-compressed.bin"), "", 64 * 1024 ^ 2, "TAIL")
+        local zip = path.join(directory, "fixtures.zip")
+        xmake_test.zip(zip, {"Stored/MixedCase.bin", "empty-in-zip.bin"}, 0, fixtures)
+        xmake_test.zip(zip, {"Deflated/MixedCase.bin", "assets/data.bin", "large-compressed.bin"}, 9, fixtures)
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("executable", type=Path)
-    args = parser.parse_args()
-    executable = args.executable.resolve()
-    with tempfile.TemporaryDirectory(prefix="dora-content-read-") as temporary:
-        root = Path(temporary) / "assets"
-        (root / "Script").mkdir(parents=True)
-        (root / "Script/init.lua").write_text(LUA)
-        data = bytes(range(256)) * 1024
-        (root / "data.bin").write_bytes(data)
-        (root / "empty.bin").touch()
-        with (root / "large.bin").open("wb") as stream:
-            stream.seek(8 * 1024**3)
-            stream.write(b"TAIL")
-        with zipfile.ZipFile(root.parent / "fixtures.zip", "w") as archive:
-            archive.writestr("Stored/MixedCase.bin", data, compress_type=zipfile.ZIP_STORED)
-            archive.writestr("Deflated/MixedCase.bin", data, compress_type=zipfile.ZIP_DEFLATED)
-            archive.writestr("assets/data.bin", data, compress_type=zipfile.ZIP_DEFLATED)
-            archive.writestr("empty-in-zip.bin", b"", compress_type=zipfile.ZIP_DEFLATED)
-            info = zipfile.ZipInfo("large-compressed.bin")
-            info.compress_type = zipfile.ZIP_DEFLATED
-            with archive.open(info, "w") as stream:
-                block = b"\0" * 1024**2
-                for _ in range(63):
-                    stream.write(block)
-                stream.write(block[:-4] + b"TAIL")
-        with (root / "engine.log").open("w") as log:
-            subprocess.run([str(executable), "--asset", str(root)], stdout=log, stderr=log,
-                           timeout=60, check=True)
-        result_path = root / "result.json"
-        if not result_path.exists():
-            raise AssertionError((root / "engine.log").read_text()[-6000:])
-        result = json.loads(result_path.read_text())
-        assert result["passed"], result
-        print(f"PASS: {result['checks']} native range reads; ordinary files, stored/deflated ZIP, binary bytes, EOF, 64-bit offsets and repeated early stops")
-
-
-if __name__ == "__main__":
-    main()
+        local log = path.join(directory, "engine.log")
+        local profile = path.join(directory, "profile")
+        os.mkdir(profile)
+        local child = process.openv(executable, {"--asset", root}, {
+            outpath = log, errpath = log,
+            envs = {CFFIXED_USER_HOME = profile, XDG_DATA_HOME = profile}
+        })
+        xmake_test.finish(child, 60000)
+        local result_path = path.join(root, "result.json")
+        assert(os.isfile(result_path), io.readfile(log))
+        local result = json.loadfile(result_path)
+        assert(result.passed, result.error)
+        print("PASS: %d native range reads; ordinary files, stored/deflated ZIP, binary bytes, EOF, 64-bit offsets and repeated early stops", result.checks)
+    end)
+end

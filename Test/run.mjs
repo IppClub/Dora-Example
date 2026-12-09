@@ -49,9 +49,14 @@ for (const name of selected) {
   if (file.path.startsWith('Test/StudioPrototype/') && !env.STUDIO_PLAYWRIGHT_MODULE) {
     env.STUDIO_PLAYWRIGHT_MODULE = createRequire(path.join(engine,'Studio/package.json')).resolve('playwright');
   }
-  const result = spawnSync(lua ? process.env.DORA_LUA || 'lua' : python ? process.env.DORA_PYTHON || 'python3' : shell ? 'bash' : process.execPath,
-    lua || python || shell ? [path.join(repo,file.path), ...(file.args || []), ...extra] : nodeArgs,
-    {cwd:ide ? path.join(engine,'Tools/dora-dora') : engine, env, stdio:'inherit'});
+  const xmake = file.runner === 'xmake';
+  const scriptArgs = [path.join(repo,file.path), ...(file.args || []), ...extra];
+  const command = xmake ? process.env.DORA_XMAKE || 'xmake'
+    : lua ? process.env.DORA_LUA || 'lua'
+    : python ? process.env.DORA_PYTHON || 'python3'
+    : shell ? 'bash' : process.execPath;
+  const args = xmake ? ['lua', ...scriptArgs] : lua || python || shell ? scriptArgs : nodeArgs;
+  const result = spawnSync(command, args, {cwd:ide ? path.join(engine,'Tools/dora-dora') : engine, env, stdio:'inherit'});
   record.cases.push({name,status:result.status,signal:result.signal,error:result.error?.message});
   fs.writeFileSync(path.join(resultDir, `${suite}-${single || 'suite'}.json`), JSON.stringify(record,null,2));
   if (result.error || result.status !== 0) failed = true;

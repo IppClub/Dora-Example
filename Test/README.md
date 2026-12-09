@@ -30,11 +30,12 @@ with their required arguments and disposable-profile guards preserved. They are
 listed in the CI coverage manifest instead of silently treated as automated CI.
 Fixtures for browser/native HTTP acceptance are under `Engine/fixtures/`.
 
-The project-link parser and activation regression runs in Engine Tests. The
-Content, binary metadata, and PBR regressions use a built Dora executable.
-Content launches its own instance. Binary metadata and PBR use an already
-running matching instance. Both require Pillow, and binary metadata also
-requires FFmpeg.
+The project-link parser and activation regression runs in Engine Tests. These
+four Lua cases use xmake's Lua environment for process and fixture management.
+Content launches a built Dora executable. Binary metadata and PBR use an already
+running matching instance. Content and binary metadata require
+`zip` or `7z`. Binary metadata and PBR require FFmpeg, including `ffprobe` for the
+metadata case.
 
 ```sh
 xmake test-suite --case=test_project_links
