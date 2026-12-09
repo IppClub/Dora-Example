@@ -30,6 +30,19 @@ with their required arguments and disposable-profile guards preserved. They are
 listed in the CI coverage manifest instead of silently treated as automated CI.
 Fixtures for browser/native HTTP acceptance are under `Engine/fixtures/`.
 
+The project-link parser and activation regression runs in Engine Tests. The
+Content, binary metadata, and PBR regressions use a built Dora executable.
+Content launches its own instance. Binary metadata and PBR use an already
+running matching instance. Both require Pillow, and binary metadata also
+requires FFmpeg.
+
+```sh
+xmake test-suite --case=test_project_links
+xmake test-suite --case=test_content_read -- /absolute/path/Dora
+xmake test-suite --case=test_agent_binary_metadata -- /absolute/path/Dora
+xmake test-suite --case=test_base_color_pbr -- --dora /absolute/path/Dora
+```
+
 Native Agent acceptance starts its own engine in a disposable user profile. Both
 Content and Catalog tests work without a connected Web IDE. The lifecycle case
 also checks cleanup after assertions, Lua failures, CLI/startup timeouts and an

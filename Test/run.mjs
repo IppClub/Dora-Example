@@ -12,7 +12,7 @@ const options = separator < 0 ? argv : argv.slice(0, separator);
 const extra = separator < 0 ? [] : argv.slice(separator + 1);
 const value = (name, fallback) => options.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const files = JSON.parse(fs.readFileSync(path.join(repo, 'Test/manifest.json'), 'utf8')).files;
-const cases = files.filter(f => /\.(mjs|lua|cjs|py|sh)$/.test(f.path) && /Test\/(BuildScripts|WebIDE|StudioPrototype|Art|Agent|Engine|Frontend|Godot|LibGodotMetalProbe)\//.test(f.path));
+const cases = files.filter(f => /\.(mjs|lua|cjs|py|sh)$/.test(f.path) && /Test\/(BuildScripts|WebIDE|StudioPrototype|Art|Agent|Engine|Frontend|Godot|LibGodotMetalProbe|Model3D)\//.test(f.path));
 cases.push({name:'studio', source:'Studio/tests/run.mjs', path:'Test/DoraStudio/run.mjs'});
 const suites = JSON.parse(fs.readFileSync(path.join(repo, 'Test/suites.json'), 'utf8'));
 const suite = value('suite', 'contract'), single = value('case');

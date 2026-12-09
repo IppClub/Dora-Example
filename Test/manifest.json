@@ -2237,6 +2237,30 @@
     {
       "source": "Tools/dora-dora/scripts/test-agent-input-browser.mjs",
       "path": "Test/WebIDE/test-agent-input-browser.mjs"
+    },
+    {
+      "source": "Tools/Tests/test_project_links.py",
+      "path": "Test/Engine/test_project_links.py"
+    },
+    {
+      "source": "Tools/Tests/test_content_read.py",
+      "path": "Test/Engine/test_content_read.py"
+    },
+    {
+      "source": "Tools/Tests/test_agent_binary_metadata.py",
+      "path": "Test/Agent/test_agent_binary_metadata.py"
+    },
+    {
+      "source": "Tools/Tests/AgentBinaryMetadataTests.ts",
+      "path": "Test/Agent/AgentBinaryMetadataTests.ts"
+    },
+    {
+      "source": "Tools/Tests/Model3D/test_base_color_pbr.py",
+      "path": "Test/Model3D/test_base_color_pbr.py"
+    },
+    {
+      "source": "Tools/Tests/Model3D/BaseColorPbr.ts",
+      "path": "Test/Model3D/BaseColorPbr.ts"
     }
   ]
 }

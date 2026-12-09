@@ -56,7 +56,8 @@
     "test_bootstrap_lua_load",
     "test_native_run_transition",
     "test_xmake_native_tasks",
-    "test-ime-input"
+    "test-ime-input",
+    "test_project_links"
   ],
   "manualCases": [
     "emoji-label",
@@ -71,7 +72,10 @@
     "test_cli_windows_spawn",
     "test_callback_traceback",
     "test_webp_textures_engine",
-    "test-agent-input-browser"
+    "test-agent-input-browser",
+    "test_content_read",
+    "test_agent_binary_metadata",
+    "test_base_color_pbr"
   ],
   "triggerInputs": {
     "ui.yml": [
