@@ -69,11 +69,12 @@ local file = assert(io.open(root .. '/Assets/Script/Dev/WebServer.lua'))
 local source = file:read('a');file:close()
 local first = assert(source:find('HttpServer:postSchedule("/run",', 1, true))
 local last = assert(source:find('\nend%)', first)) + 4
-local handler, calls, currentId, failScript, supersede, failTransition
+local handler, calls, currentId, failScript, supersede, failTransition, launched
 local entry = {
  allClear = function() end,
  getCurrentEntryStatus = function() return {running=true,runId=currentId} end,
- enterEntryAsync = function()
+ enterEntryAsync = function(value)
+  launched=value
   currentId=currentId+1
   if supersede then currentId=currentId+1 end
   return not failScript, failScript and 'script error' or nil
@@ -81,6 +82,7 @@ local entry = {
 }
 local path = setmetatable({getPath=function(_,p) return p:match('^(.*)/') end,
  getName=function(_,p) return p:match('([^/]+)$') end,
+ getFilename=function(_,p) return p:match('([^/]+)$') end,
  getExt=function() return 'lua' end,replaceExt=function(_,p) return p:gsub('%.lua$','') end},
  {__call=function(_,...)return table.concat({...},'/')end})
 local env=setmetatable({HttpServer={postSchedule=function(_,route,fn)assert(route=='/run');handler=fn end},
@@ -92,6 +94,9 @@ local env=setmetatable({HttpServer={postSchedule=function(_,route,fn)assert(rout
  Path=path,getProjectDirFromFile=function()return '/game' end,
  require=function(name)
   if name=='Script.Dev.Entry' then return entry end
+  if name=='Script.Dev.GodotProject' then
+   return {find=function(directory) if directory=='/game' then return '/game/project.godot' end end}
+  end
   assert(name=='Script.Dev.RunTransition')
   return {waitForFrameAsync=function(_,id,expected)
    calls=calls+1;assert(id==1 and expected)
@@ -115,4 +120,8 @@ for _,asProj in ipairs({true,false}) do
  handler({body={file='/game/init.lua',asProj=asProj,waitForFrame=true}})
  assert(calls==1);supersede=false
 end
+calls,currentId=0,0
+local result=handler({body={file='/game/project.godot',waitForFrame=true}})
+assert(result.success and calls==1)
+assert(launched.fileName=='/game/project.godot' and launched.workDir=='/game' and launched.runKind=='project')
 print('PASS: production /run opts in only for embedded clients, preserves startup failures and captures run identity before yielding')
