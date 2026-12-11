@@ -4,7 +4,8 @@ local source = file:read('*a'); file:close()
 local function section(first, last)
  return source:sub(assert(source:find(first, 1, true)), assert(source:find(last, 1, true)) - 1)
 end
-local code = section('local function baseUrl', 'local function postJson')
+local code = section('local serviceUrl =', 'local defaultTimeout')
+ .. section('local function tryPostJson', 'local function postJson')
  .. section('local function urlEncode', 'local function runRemoteFile')
  .. '\nreturn tryPostJson, uploadFile'
 local requests = {}
@@ -23,14 +24,13 @@ local env = setmetatable({
  fail=error, print=function() end,
 }, {__index=_G})
 local post, upload = assert(load(code, 'production CLI HTTP', 't', env))()
-for _, host in ipairs({'127.0.0.1', 'localhost'}) do
- local opts={host=host, port=8866, timeout=10}
- assert(post(opts, '/status', {}))
- assert(upload(opts, 'test.wasm', '/target with spaces')=='/target with spaces/test.wasm')
-end
-assert(#requests==4)
+local opts={timeout=10}
+assert(post(opts, '/status', {}))
+assert(upload(opts, 'test.wasm', '/target with spaces')=='/target with spaces/test.wasm')
+assert(#requests==2)
+assert(requests[1].method=='POST' and requests[1].url=='http://127.0.0.1:8866/status')
+assert(requests[2].method=='POST' and requests[2].url=='http://127.0.0.1:8866/upload?path=%2Ftarget%20with%20spaces')
 assert(requests[1].headers['Content-Type']=='application/json')
 assert(requests[2].headers['Content-Type']:match('^multipart/form%-data; boundary='))
-assert(requests[2].url:find('/upload?path=%2Ftarget%20with%20spaces', 1, true))
 assert(requests[2].body:find('\0asm', 1, true))
-print('CLI local auth: JSON and multipart requests passed for both loopback hosts')
+print('CLI local auth: JSON and multipart requests passed for the loopback service')

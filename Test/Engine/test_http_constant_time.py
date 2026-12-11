@@ -16,6 +16,7 @@ def harness(source):
     helper = section('static bool constant_time_equal', 'static bool has_valid_auth')
     return r'''
 #include "Source/Http/XrtNetwork.h"
+#include "Source/Http/HttpOriginPolicy.h"
 #define FMT_HEADER_ONLY
 #include "Source/3rdParty/fmt/format.h"
 #include <algorithm>
@@ -47,17 +48,19 @@ struct HttpServer {
  std::chrono::steady_clock::time_point _authTokenExpiry;
  static constexpr int AuthTokenTTLSeconds=43200,AuthSignatureTTLSeconds=60;
  std::unordered_map<std::string,std::chrono::steady_clock::time_point> _authNonces;
- std::mutex _authNonceMutex;
- bool isAuthorized(const Request&);
- bool isTokenValid(const std::string&);
+ std::mutex _authMutex;
+ bool isAuthorized(const Request&,std::string* staticToken=nullptr);
+ bool rememberAuthNonce(const std::string&);
  bool isWebSocketAuthorized(const std::string&);
+ std::string makeStaticToken(const Request&) const;
  void token(std::string value){_authToken=value;_authSessionId.clear();_authSessionSecret.clear();_authNonces.clear();}
  void session(){token("fixture:fixture-secret");_authSessionId="fixture";_authSessionSecret="fixture-secret";}
 };
+namespace HttpPolicy=Dora::HttpPolicy;
 ''' + section('static std::string get_query_param', 'static Dictionary* makeAppWSMessage') + helper.replace('constant_time_equal(', 'production_equal(') + r'''
 static int comparisons=0;
 static bool constant_time_equal(std::string_view a,std::string_view b){++comparisons;return production_equal(a,b);}
-''' + section('static std::optional<Slice> find_header', 'static bool constant_time_equal') + section('static bool has_valid_auth', 'static void set_response') + section('bool HttpServer::isAuthorized(', '\nvoid HttpServer::post(') + r'''
+''' + section('static std::optional<Slice> find_header', 'static bool constant_time_equal') + section('static bool has_valid_auth', 'static void set_response') + section('bool HttpServer::isAuthorized(', '\nvoid HttpServer::post(') + section('std::string HttpServer::makeStaticToken(', 'bool HttpServer::isStaticAuthorized(') + r'''
 static int checks=0;
 static void check(bool ok,const char* label){if(!ok){std::fprintf(stderr,"FAIL: %s\n",label);std::exit(1);}++checks;}
 static void decision(bool actual,bool expected,const char* label){check(actual==expected,label);check(comparisons>0,"secret comparison must use hardened helper");comparisons=0;}
