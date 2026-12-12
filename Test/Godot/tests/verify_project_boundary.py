@@ -29,8 +29,13 @@ def verify(out,expected_error,failed_reader_reported=True):
     if lifecycle:
         ids=re.findall(r'DORA_GODOT_PROJECT_ID instance=(\d+) tree=(\d+)',log)
         assert len(ids)==3 and len({i for i,t in ids})==1 and len({t for i,t in ids})==3,ids
-        clean=re.findall(r'DORA_GODOT_PROJECT_CLEAN objects=(\d+) resources=(\d+) nodes=(\d+)',log)
-        assert len(clean)==3 and all(n=='0' for o,r,n in clean),clean
+        # Source startup can unload an import-only project before the first
+        # running scene. Validate its cleanup without counting it as a switch.
+        clean_pattern=r'DORA_GODOT_PROJECT_CLEAN objects=(\d+) resources=(\d+) nodes=(\d+)'
+        preparation, running=log.split('GODOT_PROJECT_BOUNDARY running=initial',1)
+        import_clean=re.findall(clean_pattern,preparation)
+        clean=re.findall(clean_pattern,running)
+        assert len(clean)==3 and all(n=='0' for o,r,n in import_clean+clean),(import_clean,clean)
     def pixels(im):return im.get_flattened_data() if hasattr(im,'get_flattened_data') else im.getdata()
     changed=[]
     for prefix in ('initial','recovered'):
