@@ -26,16 +26,19 @@ def verify(out,expected_error,failed_reader_reported=True):
     for b,f,w,s,pending,c,e in readers:
         assert b=='3' and pending=='0' and f==c and e=='0',readers
         if int(f)>0:assert 0<int(w)<=int(s) and int(s)==int(f)*3,readers
+    cleanup={}
     if lifecycle:
         ids=re.findall(r'DORA_GODOT_PROJECT_ID instance=(\d+) tree=(\d+)',log)
         assert len(ids)==3 and len({i for i,t in ids})==1 and len({t for i,t in ids})==3,ids
-        # Source startup can unload an import-only project before the first
-        # running scene. Validate its cleanup without counting it as a switch.
+        # Import preparation can unload a service project before a runtime
+        # project becomes active. Count one unload after each running scene.
         clean_pattern=r'DORA_GODOT_PROJECT_CLEAN objects=(\d+) resources=(\d+) nodes=(\d+)'
-        preparation, running=log.split('GODOT_PROJECT_BOUNDARY running=initial',1)
+        preparation, *running=re.split(r'GODOT_PROJECT_BOUNDARY running=(?:initial|other|recovered)\b',log)
         import_clean=re.findall(clean_pattern,preparation)
-        clean=re.findall(clean_pattern,running)
-        assert len(clean)==3 and all(n=='0' for o,r,n in import_clean+clean),(import_clean,clean)
+        unloads=[re.findall(clean_pattern,phase) for phase in running]
+        assert len(unloads)==3 and all(len(phase)==1 for phase in unloads),(import_clean,unloads)
+        assert all(nodes=='0' for _,_,nodes in import_clean+[phase[0] for phase in unloads]),(import_clean,unloads)
+        cleanup={'startup_service_cleanups':len(import_clean),'runtime_project_unloads':len(unloads)}
     def pixels(im):return im.get_flattened_data() if hasattr(im,'get_flattened_data') else im.getdata()
     changed=[]
     for prefix in ('initial','recovered'):
@@ -49,4 +52,4 @@ def verify(out,expected_error,failed_reader_reported=True):
     assert all(max(abs(c-e) for c,e in zip(pixel,(25,35,49)))<=3 for pixel in pixels(removed.crop((w//2-50,h//2-50,w//2+50,h//2+50))))
     images={path.name:hashlib.file_digest(path.open('rb'),'sha256').hexdigest() for path in out.glob('*.png')}
     assert len(images)==5
-    return {'captures':5,'changed_pixels':changed,'gpu_clients':clients,'gpu_readers':readers,'failed_client_reader_reported':failed_reader_reported,'images_sha256':images}
+    return {'captures':5,'changed_pixels':changed,'gpu_clients':clients,'gpu_readers':readers,'failed_client_reader_reported':failed_reader_reported,'images_sha256':images,**cleanup}

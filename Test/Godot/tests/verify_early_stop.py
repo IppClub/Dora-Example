@@ -24,7 +24,13 @@ def verify(log, *, metal=False):
     readers = re.findall(r'GodotRuntime readers: buffers=(\d+), frames=(\d+), waits=(\d+), signals=(\d+), pending=(\d+), completed=(\d+), gpuErrors=(\d+)', log)
     audio = re.findall(r'GodotAudio drained: produced=(\d+), consumed=(\d+), nonzeroProduced=(\d+), nonzeroConsumed=(\d+), underrunFrames=(\d+)', log)
     booted = 'Godot Engine v' in log
-    if booted:
+    cleanup = re.findall(r'DORA_GODOT_PROJECT_CLEAN objects=(\d+) resources=(\d+) nodes=(\d+)', log)
+    project_loaded = 'DORA_GODOT_PROJECT_SWITCH ' in log or 'DORA_GODOT_PROJECT_ID ' in log
+    assert all(nodes == '0' for _, _, nodes in cleanup), cleanup
+    # The import service can boot LibGodot and unload its temporary project
+    # without ever starting the GPU or audio client for the game.
+    if project_loaded or clients or readers or audio:
+        assert booted
         assert len(clients) == len(readers) == len(audio) == 1, (clients, readers, audio)
         produced, completed, errors = map(int, clients[0])
         assert produced == completed and errors == 0
@@ -35,5 +41,6 @@ def verify(log, *, metal=False):
         assert produced >= consumed >= 0 and underruns == 0
         assert 0 <= nonzero <= produced * 2 and 0 <= played <= consumed * 2
     else:
-        assert not clients and not readers and not audio
-    return {'godot_booted': booted, 'gpu_clients': clients, 'gpu_readers': readers, 'audio': audio}
+        assert len(cleanup) <= int(booted), cleanup
+    return {'godot_booted': booted, 'runtime_project_loaded': project_loaded, 'project_cleanup_events': cleanup,
+            'gpu_clients': clients, 'gpu_readers': readers, 'audio': audio}

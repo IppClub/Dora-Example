@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stop an ordinary native host immediately after accepting a Godot session."""
+"""Stop an ordinary native host on the first scheduler turn of Godot startup."""
 
 # Resolve engine inputs separately from the external test checkout.
 import sys as _test_sys
@@ -45,10 +45,15 @@ try:
 D.App.devMode = false
 local node = assert(D.GodotNode(@PROJECT@, "", 640, 360, 3))
 D.Director.ui:addChild(node)
-assert(not node.running, "Stop before asynchronous runtime readiness")
-assert(node.lastError == "", node.lastError)
-print("DORA_EARLY_STOP accepted=1 running=0")
-D.App:shutdown()
+-- GodotNode's preparation callback is already queued on this scheduler.
+-- Let it submit native work before requesting application shutdown.
+D.Director.systemScheduler:schedule(function()
+    assert(not node.running, "Stop before asynchronous runtime readiness")
+    assert(node.lastError == "", node.lastError)
+    print("DORA_EARLY_STOP accepted=1 running=0")
+    D.App:shutdown()
+    return true
+end)
 '''.replace('@PROJECT@', json.dumps(str(project)))
     startup = assets / 'Script/init.lua'
     startup.write_text(script)
@@ -67,7 +72,7 @@ D.App:shutdown()
     assert result == 0, result
     diagnostics = verify(raw, metal=False)
     assert all(digest(Path(path)) == sha for path, sha in {**original, **executed}.items())
-    report = {'passed': True, 'scope': 'Ordinary Linux Release host stopped immediately after session acceptance, before node readiness; actual lifecycle cleanup and no Dora/GPU errors; raw headless GTK diagnostics retained. Not a frame-sharing or device-loss test.', 'native_exit_code': result, 'runtime_seconds': time.monotonic() - started, 'diagnostics': diagnostics, 'artifacts': executed, 'log_sha256': digest(out / 'run.log')}
+    report = {'passed': True, 'scope': 'Ordinary Linux Release host stopped on the first startup scheduler turn, before node readiness; verifies lifecycle cleanup and no Dora/GPU errors.', 'native_exit_code': result, 'runtime_seconds': time.monotonic() - started, 'diagnostics': diagnostics, 'artifacts': executed, 'log_sha256': digest(out / 'run.log')}
     (out / 'verification.json').write_text(json.dumps(report, indent=2) + '\n')
     print('Ordinary Release shutdown before Godot readiness: PASS')
 except BaseException as error:
