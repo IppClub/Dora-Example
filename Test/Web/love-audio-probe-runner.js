@@ -62,7 +62,8 @@
 	global.doraLoveAudioSnapshot = function() {
 		// pre-js installs this function before Wasm exports are initialized.
 		if (!probe.started) return null;
-		const context = Module.doraAudio?.ready ? Module.doraAudio.context : Module.SDL2?.audioContext;
+		const context = Module.doraAudio?.ready ? Module.doraAudio.context
+			: Module.doraLegacyAudio?.context ?? Module.SDL2?.audioContext;
 		return {
 			state: call("dora_web_love_audio_probe_status"),
 			instances: call("dora_web_love_audio_probe_instance_count"),
@@ -81,7 +82,9 @@
 
 	global.doraUnlockLoveAudioProbe = async function() {
 		Module.doraAudio?.resume();
-		const context = Module.SDL2?.audioContext;
+		// This probe also runs without the platform pre-js.
+		const context = Module.doraLegacyAudio?.context ?? Module.SDL2?.audioContext
+			?? (Module.doraAudio?.ready ? Module.doraAudio.context : null);
 		if (!context) return {supported: false, state: "unavailable"};
 		if (context.state !== "running") await context.resume();
 		return {supported: true, state: context.state};

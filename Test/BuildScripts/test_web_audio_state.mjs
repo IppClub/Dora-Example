@@ -74,3 +74,34 @@ node.onprocessorerror();
 assert.equal(audio.ready,false);assert.equal(audio.context.state,'closed');
 assert.deepEqual(ended,[id,second,third],'processor failure must release pending sources');
 console.log('Audio host protocol: stale snapshots, pause/seek ordering, exactly-once AudioEnd and failure cleanup passed.');
+
+// Start the actual pre-js probes with each supported host representation.
+// The simple audio probe is packaged without web-platform.js.
+for (const backend of ['SDL2', 'doraLegacyAudio', 'worklet']) {
+	for (const complex of [false, true]) {
+		const context = new Context();
+		const host = {canvas: {}, ccall: () => 1, UTF8ToString: () => '{}'};
+		if (backend === 'SDL2') host.SDL2 = {audioContext: context};
+		else if (backend === 'doraLegacyAudio') host.doraLegacyAudio = {context, dispose: () => context.close()};
+		else host.doraAudio = {context, ready: true, resume: () => context.resume(), dispose: () => context.close()};
+		const page = vm.createContext({
+			Module: host, navigator: {}, console: {log() {}},
+			addEventListener() {}, removeEventListener() {}, dispatchEvent() {},
+			setInterval() {}, CustomEvent: class {},
+		});
+		if (complex) vm.runInContext(fs.readFileSync('Projects/Web/web-platform.js', 'utf8'), page);
+		const script = complex ? 'love-complex-probe-runner.js' : 'love-audio-probe-runner.js';
+		vm.runInContext(fs.readFileSync(new URL('../Web/' + script, import.meta.url), 'utf8'), page);
+		if (!complex) page.DoraLoveAudioProbe.started = true;
+		const snapshot = complex ? page.doraLoveComplexSnapshot : page.doraLoveAudioSnapshot;
+		const unlock = complex ? page.doraUnlockLoveComplexAudio : page.doraUnlockLoveAudioProbe;
+		assert.equal(snapshot().audioContext, 'suspended', script + ' ' + backend);
+		assert.equal((await unlock()).state, 'running', script + ' ' + backend);
+		assert.equal(snapshot().audioContext, 'running', script + ' ' + backend);
+		if (complex && backend !== 'SDL2') {
+			assert.equal(page.DoraWebPlatform.dispose({notifyEngine: false}), true);
+			assert.equal(context.state, 'closed');
+		}
+	}
+}
+console.log('Love Web probes: SDL2, Dora legacy audio and AudioWorklet contexts passed.');

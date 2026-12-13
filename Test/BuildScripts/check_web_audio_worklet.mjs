@@ -123,6 +123,29 @@ try {
 		const id = ++sequence; pending.set(id, resolve); socket.send(JSON.stringify({id, method, params}));
 	});
 	const origin = `http://127.0.0.1:${server.address().port}/`;
+	if (loveMode || complexMode || galleryMode) {
+		// The SDL3 Web backend has no SDL2.currentOutputBuffer. Observe real
+		// ScriptProcessor output after the mix callback, without retaining PCM.
+		await call('Page.enable');
+		const observer = await call('Page.addScriptToEvaluateOnNewDocument', {source: `(() => {
+			const audible = new WeakSet();
+			const create = AudioContext.prototype.createScriptProcessor;
+			AudioContext.prototype.createScriptProcessor = function(...args) {
+				const processor = create.apply(this, args);
+				queueMicrotask(() => processor.addEventListener('audioprocess', event => {
+					if (event.outputBuffer.getChannelData(0).some(sample => Math.abs(sample) > 0.001))
+						audible.add(this);
+				}));
+				return processor;
+			};
+			globalThis.hasLegacySignal = () => {
+				const module = globalThis.Module;
+				return audible.has(module?.doraLegacyAudio?.context) || audible.has(module?.SDL2?.audioContext)
+					|| Boolean(module?.SDL2?.audio?.currentOutputBuffer?.getChannelData(0).some(sample => Math.abs(sample) > 0.001));
+			};
+		})();`});
+		assert.ok(!observer.error, JSON.stringify(observer));
+	}
 	if (loveMode || complexMode) {
 		const errors = [];
 		socket.addEventListener('message', ({data}) => {
@@ -162,7 +185,7 @@ try {
 			const a=await read();const t=performance.now();while(performance.now()-t<600){};
 			const b=await read();testMixer.disconnect(observer);observer.disconnect();
 			return {frames:b.frames-a.frames,nonzero:b.nonzero-a.nonzero,zero:b.zero-a.zero,
-				legacySignal:Array.from(Module.SDL2?.audio?.currentOutputBuffer?.getChannelData(0)||[]).some(v=>Math.abs(v)>0.001)};
+				legacySignal:globalThis.hasLegacySignal()};
 		})()`);
 		if(blocked) {
 			assert.ok(blocked.frames>before.audio.sampleRate*0.45,JSON.stringify(blocked));
@@ -205,7 +228,7 @@ try {
 		let started = false;
 		for (let i = 0; i < 60; ++i) {
 			await sleep(500);
-			const result = await call('Runtime.evaluate', {expression:'({engine:document.documentElement.dataset.doraState,audio:globalThis.Module?.doraAudio?.state,legacySignal:Array.from(globalThis.Module?.SDL2?.audio?.currentOutputBuffer?.getChannelData(0)||[]).some(v=>Math.abs(v)>0.001)})', returnByValue:true});
+			const result = await call('Runtime.evaluate', {expression:'({engine:document.documentElement.dataset.doraState,audio:globalThis.Module?.doraAudio?.state,legacySignal:globalThis.hasLegacySignal()})', returnByValue:true});
 			state = result.result?.result?.value;
 			if (state?.engine === 'running' && !started) {
 				started = true;

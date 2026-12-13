@@ -995,7 +995,7 @@ try {
 		awaitPromise: true,
 		returnByValue: true,
 	});
-	assert.equal(audioUnlocked.result.value.result.supported, true, "SDL2 AudioContext is unavailable");
+	assert.equal(audioUnlocked.result.value.result.supported, true, "Web AudioContext is unavailable");
 	assert.equal(audioUnlocked.result.value.state.audioUnlocked, true, "AudioContext was not unlocked");
 	assert.equal(audioUnlocked.result.value.state.audioState, "running", "AudioContext did not enter running state");
 	assert.ok(consoleMessages.some((message) => message.includes("Dora Web WAV/OGG play/loop/pause/volume/stop verified")), "Dora WAV/OGG playback controls did not complete");
@@ -1293,13 +1293,18 @@ try {
 			const changed = new Promise(resolve => addEventListener('dora-statechange', event => {
 				if (event.detail.state === 'stopped') resolve(true);
 			}, {once: false}));
+			const contexts = [Module.doraLegacyAudio?.context, Module.doraAudio?.context].filter(Boolean);
 			const accepted = doraStop();
 			await Promise.race([changed, new Promise(resolve => setTimeout(() => resolve(false), 5000))]);
+			// AudioContext.close() completes asynchronously after the stop event.
+			for (let i = 0; i < 100 && contexts.some(ctx => ctx.state !== "closed"); i++)
+				await new Promise(resolve => setTimeout(resolve, 20));
 			return {
 				accepted,
 				runtime: document.documentElement.dataset.doraState,
 				platform: DoraWebPlatform.state,
-				audioDeviceClosed: !Module.SDL2?.audio && !Module.SDL2?.audioContext,
+				audioDeviceClosed: !Module.SDL2?.audio && !Module.SDL2?.audioContext
+					&& contexts.every(ctx => ctx.state === "closed"),
 			};
 		})()`,
 		awaitPromise: true,
@@ -1308,8 +1313,8 @@ try {
 	assert.equal(stopped.result.value.accepted, true, "Web stop request was rejected");
 	assert.equal(stopped.result.value.runtime, "stopped", "Web runtime did not stop");
 	assert.equal(stopped.result.value.platform.active, false, "Web platform listeners were not disposed on stop");
-	assert.ok(["suspended", "unavailable"].includes(stopped.result.value.platform.audioState), "AudioContext remained active after stop");
-	assert.equal(stopped.result.value.audioDeviceClosed, true, "SDL audio device or AudioContext remained reachable after stop");
+	assert.ok(["closed", "suspended", "unavailable"].includes(stopped.result.value.platform.audioState), "AudioContext remained active after stop");
+	assert.equal(stopped.result.value.audioDeviceClosed, true, "Audio device or AudioContext was not closed after stop");
 	const advancedTextureProbe = await cdp.send("Runtime.evaluate", {
 		expression: `(() => {
 			const gl = document.querySelector("canvas")?.getContext("webgl2");

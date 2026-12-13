@@ -67,7 +67,8 @@
 	global.doraLoveComplexSnapshot = function() {
 		probe.state = call("dora_web_love_complex_probe_status");
 		if (probe.state < 0) probe.error = runtimeError();
-		const audioContext = Module.SDL2?.audioContext;
+		const audioContext = Module.doraAudio?.ready ? Module.doraAudio.context
+			: Module.doraLegacyAudio?.context ?? Module.SDL2?.audioContext;
 		return {
 			state: probe.state,
 			error: probe.error,
@@ -102,11 +103,7 @@
 	};
 
 	global.doraUnlockLoveComplexAudio = async function() {
-		Module.doraAudio?.resume();
-		const context = Module.SDL2?.audioContext;
-		if (!context) return {supported: false, state: "missing"};
-		if (context.state !== "running") await context.resume();
-		return {supported: true, state: context.state};
+		return global.DoraWebPlatform.unlockAudio();
 	};
 
 	global.doraReleaseLoveComplexProbe = async function() {
