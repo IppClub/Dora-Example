@@ -66,6 +66,26 @@ Run `xmake test-suite --repo=/path/to/Dora-Example --suite=godot-contract` from
 the engine root. Native test-host builds use `DORA_TEST_REPO` or
 `--dora_test_repo=/path/to/Dora-Example`; normal runtime builds need no test checkout.
 
+For the SDL3 native input regression, build the engine with
+`xmake f --dora_native_tests=y --dora_test_repo=/absolute/path/to/Dora-Example`
+and `xmake build Dora`. Run this Lua in that build, in a fresh process.
+
+```lua
+local app = Dora.App
+local found = false
+for _, name in ipairs(app.testNames) do
+    if name == "SDL3InputCpp" then found = true end
+end
+assert(found, "SDL3 native test build required")
+assert(app:runTest("SDL3InputCpp"))
+```
+
+This case drives the touch dispatcher, keyboard and controller directly. It
+checks gesture geometry and swallowing, contact cancellation, Cocoa trackpad
+events, extended key transitions and legacy gamepad platform mappings. It adds
+a synthetic gamepad mapping for the life of the test process. SDL2 builds skip
+registration of this case.
+
 IME and Agent input regressions live in `WebIDE/test-ime-input.mjs` (included in
 UI CI) and `WebIDE/test-agent-input-browser.mjs` (explicit browser acceptance).
 The browser case uses disposable Chrome profiles and synthetic composition/key

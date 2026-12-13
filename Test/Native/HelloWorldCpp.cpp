@@ -1399,3 +1399,5 @@ DORA_TEST_ENTRY(AsyncCancelStopStressCpp) {
 	});
 	return true;
 }
+
+#include "SDL3Input.inc"
