@@ -26,20 +26,23 @@ for (const event of ["button", "motion"]) {
 		`Synthetic touch-generated ${event} events must remain filtered`,
 	);
 }
-assert.match(
-	source,
-	/Touch::FromMouseAndTouch\) == Touch::FromMouseAndTouch && event\.tfinger\.touchId == SDL_MOUSE_TOUCHID/,
-	"Synthetic mouse-generated touch events must remain filtered",
-);
+const helper = source.match(/static bool isSyntheticMouseTouch\(const SDL_Event& event\) \{([^}]+)\}/);
+if (helper) {
+	assert.match(helper[1], /source = Touch::getSource\(\);\s+return \(source & Touch::FromMouseAndTouch\) == Touch::FromMouseAndTouch\s+&& event\.tfinger\.touchID == SDL_MOUSE_TOUCHID;/);
+}
+for (const method of ["down", "up", "move"]) {
+	const start = source.indexOf(`bool NodeTouchHandler::${method}(`);
+	assert.notEqual(start, -1, method);
+	const body = source.slice(start, source.indexOf("\n}", start));
+	assert.match(body, /Touch::FromMouseAndTouch\) == Touch::FromMouseAndTouch && event\.(button|motion)\.which == SDL_TOUCH_MOUSEID\) return false;/);
+	assert.match(body, helper
+		? /if \(isSyntheticMouseTouch\(event\)\) return false;/
+		: /Touch::FromMouseAndTouch\) == Touch::FromMouseAndTouch && event\.tfinger\.touchId == SDL_MOUSE_TOUCHID\) return false;/,
+		`Synthetic mouse-generated touch must be filtered on ${method}`);
+}
 assert.doesNotMatch(
 	source,
 	/Touch::FromMouseAndTouch\) && event\./,
 	"Single-source input must not discard SDL's synthesized compatibility events",
 );
-assert.equal(
-	(source.match(/Touch::FromMouseAndTouch\) == Touch::FromMouseAndTouch && event\./g) ?? []).length,
-	6,
-	"All down, up, and move duplicate guards must require dual-source input",
-);
-
 console.log("Touch input source contract passed.");
