@@ -20,22 +20,27 @@ thread(() => {
 	let progress: ((this: void, progress: number, message: string) => void) | undefined;
 	let done: ((this: void, success: boolean, ready?: { fileName: string; workDir: string }) => void) | undefined;
 	let synced: ((this: void, success: boolean, message?: string) => void) | undefined;
+	let canceled: ((this: void) => boolean) | undefined;
 	const host = startMobileFeed({
-		getDiscoverEntries: () => [{ id: "test", title: "Mode test", description: "Test", kind: "discover" }],
+		getDiscoverEntries: () => [{ id: "test", title: "Mode test", description: "Test", kind: "discover", installed: false }],
 		getLocalEntries: () => [],
 		onPlay: () => { played++; },
-		onRemix: () => undefined,
+		onRemix: () => { played++; },
 		onSwitchMode: () => { switched++; },
-		prepare: (_entry, _repair, onProgress, onDone) => { progress = onProgress; done = onDone; },
+		prepare: (_entry, _repair, onProgress, onDone, isCanceled) => { progress = onProgress; done = onDone; canceled = isCanceled; },
 		syncDiscover: (_progress, onDone) => { synced = onDone; },
 	});
-	expect(find(host, "mobile-ui-mode-switch") !== undefined, "mode button missing");
-	find(host, "mobile-feed-play")?.emit("Tapped");
-	expect(done !== undefined, "install was not started");
+	expect(synced !== undefined, "catalog sync was not started");
+	expect(find(host, "mobile-ui-mode-switch") === undefined, "mode button escaped the settings menu");
+	find(host, "mobile-feed-play")!.emit("Tapped");
+	// The cartridge animation finishes before installation starts, unless reduced motion is enabled.
+	if (done === undefined) sleep(0.9);
+	expect(progress !== undefined && done !== undefined && canceled?.() === false, "install was not started");
+	expect(find(host, "mobile-feed-settings")?.touchEnabled === false, "settings still enabled during installation");
 	host.emit("SwitchUIMode");
-	find(host, "mobile-ui-mode-switch")?.emit("Tapped");
 	expect(switched === 0, "switch allowed during installation");
 	host.removeFromParent(true);
+	expect(canceled?.() === true, "detached Feed did not cancel installation");
 	const childCount = host.children?.count ?? 0;
 	progress?.(0.5, "late progress");
 	done?.(true, { fileName: "test/init", workDir: "test" });
@@ -52,10 +57,18 @@ thread(() => {
 		onSwitchMode: () => { switched++; },
 		prepare: () => undefined,
 	});
-	find(idle, "mobile-ui-mode-switch")?.emit("Tapped");
+	const settings = find(idle, "mobile-feed-settings")!;
+	expect(settings.touchEnabled, "settings disabled while idle");
+	settings.emit("Tapped");
+	const menu = find(idle, "mobile-feed-settings-menu")!;
+	expect(menu !== undefined, "settings menu did not open");
+	const mode = find(menu, "mobile-ui-mode-switch")!;
+	expect(mode !== undefined && mode.touchEnabled, "mode button missing or disabled");
+	mode.emit("Tapped");
+	expect(switched === 1, "settings menu failed to switch mode");
 	idle.emit("SwitchUIMode");
-	find(idle, "mobile-feed-play")?.emit("Tapped");
-	find(idle, "mobile-feed-remix")?.emit("Tapped");
+	find(idle, "mobile-feed-play")!.emit("Tapped");
+	find(idle, "mobile-feed-remix")!.emit("Tapped");
 	expect(switched === 1 && played === 0, "same-frame double click reopened a leaving Feed");
 	idle.removeFromParent(true);
 	Content.save(resultPath, "passed installGuard=1 lateCallbacks=1 disposedHost=1 reentryGuard=1\n");

@@ -15,13 +15,24 @@ function findNamedFiles(root, names, result = []) {
 	for (const entry of fs.readdirSync(root, {withFileTypes: true})) {
 		const filename = path.join(root, entry.name);
 		if (entry.isDirectory()) findNamedFiles(filename, names, result);
-		else if (names.has(entry.name.toLowerCase())) result.push(path.relative(repositoryRoot, filename));
+		else if (names.has(entry.name.toLowerCase())) result.push(path.relative(repositoryRoot, filename).split(path.sep).join("/"));
 	}
 	return result;
 }
 
 const minizSources = findNamedFiles(path.join(repositoryRoot, "Source"), new Set(["miniz.c", "miniz.h"])).sort();
 const canonicalMinizSources = ["Source/3rdParty/Zip/miniz.c", "Source/3rdParty/Zip/miniz.h"];
+const sdl = fs.existsSync(path.join(repositoryRoot, "Source/3rdParty/SDL3/xmake.lua")) ? "SDL3" : "SDL2";
+if (sdl === "SDL3") {
+	// SDL3's STB decoder has a private, header-only miniz. Its functions
+	// must remain local to SDL_stb.c, never replacing Dora's Zip symbols.
+	const header = "Source/3rdParty/SDL3/src/video/miniz.h";
+	const decoder = "Source/3rdParty/SDL3/src/video/SDL_stb.c";
+	canonicalMinizSources.unshift(header);
+	requireCount(read(header), header, "\n#define MINIZ_STATIC_FUNCTIONS", 1);
+	requireContains(read(header), header, "#define MINIZ_STATIC static");
+	requireCount(read(decoder), decoder, '#include "miniz.h"', 1);
+}
 if (JSON.stringify(minizSources) !== JSON.stringify(canonicalMinizSources))
 	throw new Error(`Dora must contain one canonical miniz source pair: ${minizSources.join(", ")}`);
 
@@ -53,117 +64,58 @@ function requireAtLeast(content, relativePath, needle, minimum) {
 		throw new Error(`${relativePath} expected at least ${minimum} occurrence(s) of ${needle}, got ${actual}`);
 }
 
-const linuxPath = "Projects/Linux/CMakeLists.txt";
-const linux = read(linuxPath);
-requireContains(linux, linuxPath, "${DORA_SOURCE_ROOT}/3rdParty/Love/src");
-for (const source of loveAdapterSources)
-	requireCount(linux, linuxPath, `../../Source/Love/${source}`, 1);
-requireContains(linux, linuxPath, "add_library(LOVE-lib STATIC IMPORTED)");
-requireContains(linux, linuxPath, "${DORA_LOVE_BUILD_DIR}/liblove.a");
-requireContains(linux, linuxPath, "add_library(THEORA-lib STATIC IMPORTED)");
-requireContains(linux, linuxPath, "3rdParty/theora/Lib/Linux/${DORA_RUNTIME_ARCH}");
-requireContains(linux, linuxPath, "LOVE-lib THEORA-lib BGFX-lib");
-requireCount(linux, linuxPath, "LoveObjectRuntimeSupport.cpp", 0);
-requireCount(linux, linuxPath, `../../${oggSource}`, 1);
-requireCount(linux, linuxPath, `../../${theoraSource}`, 0);
-requireCount(linux, linuxPath, "h264bsd", 0);
-
-const windowsPath = "Projects/Windows/Dora/Dora.vcxproj";
-const windows = read(windowsPath);
-requireAtLeast(windows, windowsPath, "../../../Source/3rdParty/Love/src", 2);
-for (const source of loveAdapterSources)
-	requireCount(windows, windowsPath, `..\\..\\..\\Source\\Love\\${source}`, 1);
-requireAtLeast(windows, windowsPath, "Source\\3rdParty\\Love\\Artifacts\\Windows", 2);
-requireAtLeast(windows, windowsPath, "love.lib;", 2);
-requireAtLeast(windows, windowsPath, "Source\\3rdParty\\theora\\Lib\\Windows", 2);
-requireAtLeast(windows, windowsPath, "theoradec.lib;", 2);
-requireCount(windows, windowsPath, "LoveObjectRuntimeSupport.cpp", 0);
-requireCount(windows, windowsPath, "..\\..\\..\\Source\\3rdParty\\ogg\\OggSources.c", 1);
-requireCount(windows, windowsPath, "..\\..\\..\\Source\\3rdParty\\theora\\TheoraSources.c", 0);
-requireCount(windows, windowsPath, "h264bsd", 0);
-for (const source of ["LoveRuntime.cpp"]) {
-	const start = windows.indexOf(`<ClCompile Include="..\\..\\..\\Source\\Love\\${source}">`);
-	const end = windows.indexOf("</ClCompile>", start);
-	if (start < 0 || end < 0)
-		throw new Error(`${windowsPath} has no expanded item for ${source}`);
-	const item = windows.slice(start, end);
-	requireCount(item, windowsPath, ">NotUsing</PrecompiledHeader>", 2);
-	if (source === "LoveRuntime.cpp")
-		requireContains(item, windowsPath, "../../../Source/3rdParty/Lua");
+// The five native builds and the Windows C# host consume one source
+// manifest. Check both its inputs and the target that compiles them.
+const rootPath = "xmake.lua";
+const rootBuild = read(rootPath);
+const nativePlatforms = rootBuild.match(/set_allowedplats\(([^)]+)\)/)?.[1];
+const enginePath = "Projects/xmake/engine.lua";
+const engine = read(enginePath);
+const manifestPath = "Projects/xmake/manifests/engine.lua";
+const manifest = read(manifestPath);
+const vendorPath = "Projects/xmake/dependencies/vendor.lua";
+const vendor = read(vendorPath);
+requireCount(rootBuild, rootPath, `includes("${enginePath}")`, 1);
+requireCount(rootBuild, rootPath, `includes("${vendorPath}")`, 1);
+for (const platform of ["linux", "windows", "android", "macosx", "iphoneos"]) {
+	if (!nativePlatforms?.includes(`"${platform}"`))
+		throw new Error(`${rootPath} no longer enables ${platform}`);
+	requireContains(engine, enginePath, `if is_plat("${platform}") then`);
 }
-for (const removedSource of ["LoveDataAlgorithms.cpp", "LoveLZ4.c", "LoveLZ4HC.c"])
-	requireCount(windows, windowsPath, removedSource, 0);
-for (const header of ["LoveRuntime.h", "LoveNode.h"])
-	requireCount(windows, windowsPath, `..\\..\\..\\Source\\Love\\${header}`, 1);
-
-const windowsFiltersPath = "Projects/Windows/Dora/Dora.vcxproj.filters";
-const windowsFilters = read(windowsFiltersPath);
-requireContains(windowsFilters, windowsFiltersPath, '<Filter Include="Love">');
-for (const source of loveAdapterSources)
-	requireCount(windowsFilters, windowsFiltersPath, `..\\..\\..\\Source\\Love\\${source}`, 1);
-requireCount(windowsFilters, windowsFiltersPath, "LoveObjectRuntimeSupport.cpp", 0);
-for (const header of ["LoveRuntime.h", "LoveNode.h"])
-	requireCount(windowsFilters, windowsFiltersPath, `..\\..\\..\\Source\\Love\\${header}`, 1);
-
-const doraCSWindowsPath = "Tools/dora-cs/Dora/Dora.vcxproj";
-const doraCSWindows = read(doraCSWindowsPath);
-requireCount(doraCSWindows, doraCSWindowsPath,
-	"..\\..\\..\\Source\\3rdParty\\ogg\\OggSources.c", 1);
-requireCount(doraCSWindows, doraCSWindowsPath,
-	"..\\..\\..\\Source\\3rdParty\\theora\\TheoraSources.c", 0);
-requireAtLeast(doraCSWindows, doraCSWindowsPath, "Source\\3rdParty\\theora\\Lib\\Windows", 2);
-requireAtLeast(doraCSWindows, doraCSWindowsPath, "theoradec.lib;", 2);
-requireCount(doraCSWindows, doraCSWindowsPath, "h264bsd", 0);
-
-const doraCSWindowsFiltersPath = "Tools/dora-cs/Dora/Dora.vcxproj.filters";
-const doraCSWindowsFilters = read(doraCSWindowsFiltersPath);
-requireCount(doraCSWindowsFilters, doraCSWindowsFiltersPath,
-	"..\\..\\..\\Source\\3rdParty\\ogg\\OggSources.c", 1);
-requireCount(doraCSWindowsFilters, doraCSWindowsFiltersPath,
-	"..\\..\\..\\Source\\3rdParty\\theora\\TheoraSources.c", 0);
-requireCount(doraCSWindowsFilters, doraCSWindowsFiltersPath, "h264bsd", 0);
-
-const androidPath = "Projects/Android/Dora/app/CMakeLists.txt";
-const android = read(androidPath);
-requireContains(android, androidPath, "src/main/cpp/3rdParty/Love/src");
-for (const source of loveAdapterSources)
-	requireCount(android, androidPath, `src/main/cpp/Love/${source}`, 1);
-requireContains(android, androidPath, "add_library(LOVE-lib STATIC IMPORTED)");
-requireContains(android, androidPath, "Artifacts/Android/${ANDROID_ABI}/liblove.a");
-requireContains(android, androidPath, "add_library(THEORA-lib STATIC IMPORTED)");
-requireContains(android, androidPath, "theora/Lib/Android/${ANDROID_ABI}/libtheoradec.a");
-requireContains(android, androidPath, "LOVE-lib THEORA-lib BGFX-lib");
-requireCount(android, androidPath, "LoveObjectRuntimeSupport.cpp", 0);
-requireCount(android, androidPath, "src/main/cpp/3rdParty/ogg/OggSources.c", 1);
-requireCount(android, androidPath, "src/main/cpp/3rdParty/theora/TheoraSources.c", 0);
-requireCount(android, androidPath, "h264bsd", 0);
-
-for (const [projectPath, theoraSearchPaths] of [
-	["Projects/macOS/Dora.xcodeproj/project.pbxproj", ["Source/3rdParty/theora/Lib/macOS"]],
-	["Projects/iOS/Dora.xcodeproj/project.pbxproj", [
-		"Source/3rdParty/theora/Lib/iOS-Simulator",
-		"Source/3rdParty/theora/Lib/iOS",
-	]],
-]) {
-	const project = read(projectPath);
-	requireContains(project, projectPath, "Source/3rdParty/Love/src");
-	for (const source of loveAdapterSources)
-		requireContains(project, projectPath, `${source} in Sources`);
-	for (const source of ["LoveRuntime.cpp"]) {
-		const buildLines = project.split("\n").filter(line =>
-			line.includes(`${source} in Sources`) && line.includes("isa = PBXBuildFile"));
-		if (buildLines.length === 0 || buildLines.some(line => !line.includes("-I../../Source/3rdParty/Lua")))
-			throw new Error(`${projectPath} ${source} must add Lua as an angle-bracket include path`);
-	}
-	requireContains(project, projectPath, "OggSources.c in Sources");
-	requireCount(project, projectPath, "TheoraSources.c in Sources", 0);
-	requireContains(project, projectPath, "libtheoradec.a in Frameworks");
-	for (const searchPath of theoraSearchPaths)
-		requireContains(project, projectPath, searchPath);
-	requireContains(project, projectPath, "liblove.a in Frameworks");
-	requireContains(project, projectPath, "Source/3rdParty/Love/Artifacts/");
-	requireCount(project, projectPath, "LoveObjectRuntimeSupport.cpp", 0);
-	requireCount(project, projectPath, "h264bsd", 0);
+for (const library of [sdl, "Love", "ogg", "theora", "bgfx"])
+	requireCount(vendor, vendorPath, `includes(path.join(os.projectdir(), "Source/3rdParty/${library}/xmake.lua"))`, 1);
+for (const contract of [
+	'target("Dora")',
+	'local csharp_native = os.getenv("DORA_BUILD_CSHARP_NATIVE") == "1"',
+	'set_kind((is_plat("android") or csharp_native) and "shared" or "binary")',
+	'set_targetdir(rootpath("build/dora-csharp/native"))',
+	'rootpath("Source/3rdParty/Lua")',
+	'rootpath("Source/3rdParty/Love/src")',
+	'rootpath("Source/3rdParty/Love/src/modules")',
+	'add_includedirs(table.unpack(dora_includedirs))',
+	`add_deps("dora-lua-bindings", "${sdl}", "love", "theoradec", "bgfx", "shaderc-lib")`,
+	'import("Projects.xmake.manifests.engine",',
+	'for _, source in ipairs(manifest.sources) do',
+	'target:add("files", rootpath(source), config)',
+	'add_defines("_ITERATOR_DEBUG_LEVEL=0")',
+]) requireCount(engine, enginePath, contract, 1);
+for (const source of [...loveAdapterSources.map(name => "Source/Love/" + name), oggSource, "Source/3rdParty/Zip/miniz.c"]) {
+	requireCount(manifest, manifestPath, `"${source}"`, 1);
+	requireCount(engine, enginePath, `"${source}"`, 0);
+	if (!fs.statSync(path.join(repositoryRoot, source)).isFile())
+		throw new Error(`Missing Dora source ${source}`);
+}
+for (const name of ["LoveRuntime", "LoveNode"]) {
+	const cpp = `Source/Love/${name}.cpp`;
+	requireContains(read(cpp), cpp, name + ".h");
+	if (!fs.statSync(path.join(repositoryRoot, "Source/Love", name + ".h")).isFile())
+		throw new Error(`Missing header for ${name}`);
+}
+for (const forbidden of [theoraSource, "Source/3rdParty/Love/src/", "h264bsd", "LoveObjectRuntimeSupport.cpp",
+	"LoveDataAlgorithms.cpp", "LoveLZ4.c", "LoveLZ4HC.c", "Source/3rdParty/Love/Artifacts/",
+	"Source/3rdParty/theora/Lib/", "set_pcxxheader("]) {
+	requireCount(manifest, manifestPath, forbidden, 0);
+	if (forbidden !== "Source/3rdParty/Love/src/") requireCount(engine, enginePath, forbidden, 0);
 }
 
 const loveCMakePath = "Dora-Example/Test/Love/CMakeLists.txt";
@@ -267,17 +219,20 @@ const playRhoFilter = read(playRhoFilterPath);
 requireContains(playRhoFilter, playRhoFilterPath, "using index_type = std::int16_t;");
 requireCount(playRhoFilter, playRhoFilterPath,
 	"filterA.groupIndex == filterB.groupIndex", 0);
-const lovePhysicsFilterPath = "Source/Love/LovePhysicsFilter.h";
-const lovePhysicsFilter = read(lovePhysicsFilterPath);
-requireContains(lovePhysicsFilter, lovePhysicsFilterPath,
-	"a.groupIndex != 0 && a.groupIndex == b.groupIndex");
-requireContains(lovePhysicsFilter, lovePhysicsFilterPath,
-	"return a.groupIndex > 0;");
+// LOVE 11.5 owns the Box2D collision filter. Dora's separate PlayRho
+// filter must not be used to implement LOVE's signed collision groups.
+const loveWorldPath = "Source/3rdParty/Love/src/modules/physics/box2d/World.cpp";
+const loveWorld = read(loveWorldPath);
+const filter = loveWorld.slice(loveWorld.indexOf("bool World::ContactFilter::process("), loveWorld.indexOf("World::QueryCallback::QueryCallback("));
 for (const contract of [
-	"LoveGroupCandidateBit = 1u << 16",
-	"Love::shouldPhysicsFiltersCollide(fixtureA->filter, fixtureB->filter)",
-	"pd::UnsetEnabled(*nativeWorld, contact)",
-]) requireContains(loveNode, loveNodePath, contract);
+	"filterA[2] != 0", "filterA[2] == filterB[2]", "return filterA[2] > 0;",
+	"(filterA[1] & filterB[0]) == 0", "(filterB[1] & filterA[0]) == 0",
+]) requireContains(filter, loveWorldPath, contract);
+if (filter.indexOf("return filterA[2] > 0;") > filter.indexOf("filterA[1] & filterB[0]"))
+	throw new Error("LOVE collision group precedence changed");
+requireContains(loveWorld, loveWorldPath, "return filter.process(a, b);");
+const adaptersPath = "Source/Love/LoveRuntimeAdapters.inc";
+requireContains(read(adaptersPath), adaptersPath, "::love::physics::box2d::luaopen_love_physics(_state);");
 
 const oggXmakePath = "Source/3rdParty/ogg/xmake.lua";
 const oggXmake = read(oggXmakePath);
@@ -287,59 +242,49 @@ requireContains(oggXmake, oggXmakePath, 'add_includedirs(".", {public = true})')
 
 const loveXmakePath = "Source/3rdParty/Love/xmake.lua";
 const loveXmake = read(loveXmakePath);
-const loveSourceCount = [...loveXmake.matchAll(/^\s*"src\/[^"\n]+\.(?:c|cpp)",$/gm)].length;
-if (loveSourceCount !== 139)
-	throw new Error(`${loveXmakePath} source manifest count changed: ${loveSourceCount}`);
-requireContains(loveXmake, loveXmakePath, 'target("love")');
-requireContains(loveXmake, loveXmakePath, 'set_kind("static")');
-requireContains(loveXmake, loveXmakePath, 'add_defines("_ITERATOR_DEBUG_LEVEL=0")');
-requireContains(windows, windowsPath, "_ITERATOR_DEBUG_LEVEL=0");
-requireContains(doraCSWindows, doraCSWindowsPath, "_ITERATOR_DEBUG_LEVEL=0");
-requireContains(loveXmake, loveXmakePath, 'add_defines("LOVE_PROXY_USERVALUES=5")');
-requireContains(loveXmake, loveXmakePath, 'target("openmpt")');
-requireContains(loveXmake, loveXmakePath, 'add_deps("openmpt", "luasocket-objects")');
-requireContains(loveXmake, loveXmakePath, 'add_files("../soloud/audiosource/openmpt/soloud_openmpt.cpp")');
-requireContains(loveXmake, loveXmakePath, 'add_defines("LIBOPENMPT_BUILD", "MPT_BUILD_DORA", "MPT_WITH_MINIZ")');
-requireContains(loveXmake, loveXmakePath, '"../libopenmpt/libopenmpt/libopenmpt_impl.cpp"');
-requireContains(loveXmake, loveXmakePath, '"../Zip"');
-requireCount(loveXmake, loveXmakePath, "include/miniz/miniz.c", 0);
-for (const source of ["Object.cpp", "types.cpp", "Reference.cpp", "Module.cpp", "Exception.cpp", "deprecation.cpp", "runtime.cpp"])
-	requireCount(loveXmake, loveXmakePath, `"src/common/${source}"`, 1);
-for (const source of ["Matrix.cpp", "Variant.cpp"])
-	requireCount(loveXmake, loveXmakePath, `"src/common/${source}"`, 1);
-for (const source of ["BezierCurve.cpp", "wrap_BezierCurve.cpp", "RandomGenerator.cpp", "wrap_RandomGenerator.cpp", "Transform.cpp", "wrap_Transform.cpp"])
-	requireCount(loveXmake, loveXmakePath, `"src/modules/math/${source}"`, 1);
-for (const source of ["File.cpp", "FileData.cpp", "Filesystem.cpp", "wrap_File.cpp", "wrap_FileData.cpp", "wrap_Filesystem.cpp"])
-	requireCount(loveXmake, loveXmakePath, `"src/modules/filesystem/${source}"`, 1);
-for (const source of ["GlyphData.cpp", "Rasterizer.cpp", "TrueTypeRasterizer.cpp", "wrap_Font.cpp", "wrap_GlyphData.cpp", "wrap_Rasterizer.cpp"])
-	requireCount(loveXmake, loveXmakePath, `"src/modules/font/${source}"`, 1);
-for (const source of ["Drawable.cpp", "vertex.cpp", "Font.cpp", "Shader.cpp", "Text.cpp", "Mesh.cpp", "SpriteBatch.cpp", "ParticleSystem.cpp", "Canvas.cpp", "Quad.cpp", "wrap_Canvas.cpp", "wrap_GraphicsCanvasConstructor.cpp", "wrap_GraphicsCapabilities.cpp", "wrap_GraphicsDraw.cpp", "wrap_GraphicsDisplayState.cpp", "wrap_GraphicsInfo.cpp", "wrap_GraphicsFontConstructor.cpp", "wrap_GraphicsImageConstructor.cpp", "wrap_GraphicsScreenshot.cpp", "wrap_GraphicsFontState.cpp", "wrap_GraphicsPrimitives.cpp", "wrap_GraphicsPrint.cpp", "wrap_GraphicsQuad.cpp", "wrap_GraphicsShaderConstructor.cpp", "wrap_GraphicsState.cpp", "wrap_GraphicsShaderState.cpp", "wrap_Font.cpp", "wrap_Shader.cpp", "wrap_Text.cpp", "wrap_Mesh.cpp", "wrap_SpriteBatch.cpp", "wrap_ParticleSystem.cpp", "wrap_Quad.cpp"])
-	requireCount(loveXmake, loveXmakePath, `"src/modules/graphics/${source}"`, 1);
-requireCount(loveXmake, loveXmakePath, '"src/common/pixelformat.cpp"', 1);
-for (const source of ["Image.cpp", "ImageDataBase.cpp", "CompressedSlice.cpp", "CompressedImageData.cpp", "FormatHandler.cpp", "ImageData.cpp", "wrap_Image.cpp", "wrap_CompressedImageData.cpp", "wrap_ImageData.cpp"])
-	requireCount(loveXmake, loveXmakePath, `"src/modules/image/${source}"`, 1);
-for (const source of ["Decoder.cpp", "Sound.cpp", "SoundData.cpp", "wrap_Decoder.cpp", "wrap_Sound.cpp", "wrap_SoundData.cpp"])
-	requireCount(loveXmake, loveXmakePath, `"src/modules/sound/${source}"`, 1);
-for (const source of ["Channel.cpp", "LuaThread.cpp", "wrap_Channel.cpp", "wrap_LuaThread.cpp", "wrap_ThreadModule.cpp"])
-	requireCount(loveXmake, loveXmakePath, `"src/modules/thread/${source}"`, 1);
-for (const source of ["System.cpp", "wrap_System.cpp"])
-	requireCount(loveXmake, loveXmakePath, `"src/modules/system/${source}"`, 1);
-requireCount(loveXmake, loveXmakePath, '"src/modules/timer/wrap_Timer.cpp"', 1);
-for (const source of ["Event.cpp", "wrap_Event.cpp"])
-	requireCount(loveXmake, loveXmakePath, `"src/modules/event/${source}"`, 1);
-for (const source of ["Window.cpp", "wrap_Window.cpp"])
-	requireCount(loveXmake, loveXmakePath, `"src/modules/window/${source}"`, 1);
-for (const source of ["Keyboard.cpp", "wrap_Keyboard.cpp"])
-	requireCount(loveXmake, loveXmakePath, `"src/modules/keyboard/${source}"`, 1);
-for (const source of ["Cursor.cpp", "wrap_Cursor.cpp", "wrap_Mouse.cpp"])
-	requireCount(loveXmake, loveXmakePath, `"src/modules/mouse/${source}"`, 1);
-requireCount(loveXmake, loveXmakePath, '"src/modules/touch/wrap_Touch.cpp"', 1);
-for (const source of ["Joystick.cpp", "wrap_Joystick.cpp", "wrap_JoystickModule.cpp"])
-	requireCount(loveXmake, loveXmakePath, `"src/modules/joystick/${source}"`, 1);
-for (const source of ["Body.cpp", "Shape.cpp", "Joint.cpp", "World.cpp", "wrap_Body.cpp", "wrap_Joint.cpp", "wrap_World.cpp"])
-	requireCount(loveXmake, loveXmakePath, `"src/modules/physics/${source}"`, 1);
-for (const rejected of ["Box2D", "modules/physics/box2d", "platform/", "src/love.cpp"])
-	requireCount(loveXmake, loveXmakePath, rejected, rejected === "Box2D" ? 1 : 0);
+const loveTarget = loveXmake.slice(loveXmake.indexOf('target("love")'));
+for (const contract of [
+	'target("love")', 'set_kind("static")', 'add_defines("_ITERATOR_DEBUG_LEVEL=0")',
+	'add_defines("LOVE_PROXY_USERVALUES=5")', 'add_deps("openmpt", "luasocket-objects", "love-box2d")',
+	'add_files("../soloud/audiosource/openmpt/soloud_openmpt.cpp")',
+	'"src/modules/physics/box2d/*.cpp"', '"src/libraries"', '"../Lua"',
+]) requireCount(loveTarget, loveXmakePath, contract, 1);
+for (const contract of [
+	'target("openmpt")', 'target("love-box2d")', 'add_files("src/libraries/Box2D/**/*.cpp")',
+	'add_defines("LIBOPENMPT_BUILD", "MPT_BUILD_DORA", "MPT_WITH_MINIZ")',
+	'"../libopenmpt/libopenmpt/libopenmpt_impl.cpp"', '"../Zip"',
+]) requireCount(loveXmake, loveXmakePath, contract, 1);
+for (const rejected of ["include/miniz/miniz.c", "platform/", "src/love.cpp"])
+	requireCount(loveXmake, loveXmakePath, rejected, 0);
+
+// Compare all standalone test inputs with the production library. Scope the
+// comparison to dora_love_common so legacy fallback lists cannot mask omissions.
+const common = loveCMake.match(/add_library\(dora_love_common STATIC([\s\S]*?)\)/)?.[1] ?? "";
+const testSources = [...common.matchAll(/"\$\{DORA_LOVE_UPSTREAM_ROOT\}\/(src\/[^"*]+\.(?:c|cpp))"/g)].map(match => match[1]).sort();
+const engineSources = [...loveTarget.matchAll(/"(src\/[^"*]+\.(?:c|cpp))"/g)].map(match => match[1]).sort();
+if (engineSources.length !== 131 || new Set(engineSources).size !== engineSources.length ||
+	JSON.stringify(testSources) !== JSON.stringify(engineSources))
+	throw new Error(`LOVE source inventory mismatch. xmake ${engineSources.length}, CMake ${testSources.length}`);
+for (const file of engineSources) {
+	if (!fs.statSync(path.join(repositoryRoot, "Source/3rdParty/Love", file)).isFile())
+		throw new Error(`Unknown LOVE source ${file}`);
+}
+for (const [glob, variable, directory, expected] of [
+	["GLOB", "DORA_LOVE_PHYSICS_SOURCES", "src/modules/physics/box2d", 44],
+	["GLOB_RECURSE", "DORA_LOVE_BOX2D_SOURCES", "src/libraries/Box2D", 46],
+]) {
+	requireCount(common, loveCMakePath, "${" + variable + "}", 1);
+	requireContains(loveCMake.replace(/\s+/g, " "), loveCMakePath,
+		`file(${glob} ${variable} CONFIGURE_DEPENDS "\${DORA_LOVE_UPSTREAM_ROOT}/${directory}/*.cpp")`);
+	const root = path.join(repositoryRoot, "Source/3rdParty/Love", directory);
+	const files = fs.readdirSync(root, {recursive: glob === "GLOB_RECURSE"}).filter(name => name.endsWith(".cpp"));
+	if (files.length !== expected) throw new Error(`${directory} expected ${expected} source files, got ${files.length}`);
+	if (glob === "GLOB") {
+		for (const type of ["Physics", "Body", "Joint", "Shape", "Fixture", "Contact", "World"])
+			for (const prefix of ["", "wrap_"])
+				if (!files.includes(prefix + type + ".cpp")) throw new Error(`Missing LOVE physics source ${prefix}${type}.cpp`);
+	}
+}
 
 const bgfxXmakePath = "Source/3rdParty/bgfx/xmake.lua";
 const bgfxXmake = read(bgfxXmakePath);
@@ -356,34 +301,11 @@ requireContains(theoraXmake, theoraXmakePath, 'add_files("TheoraSources.c")');
 requireContains(theoraXmake, theoraXmakePath, '"Source"');
 requireCount(theoraXmake, theoraXmakePath, '"lib"', 0);
 
-for (const buildScriptPath of [
-	"Tools/build-scripts/build_lib_macos.sh",
-	"Tools/build-scripts/build_lib_ios.sh",
-	"Tools/build-scripts/build_lib_android.sh",
-	"Tools/build-scripts/build_lib_linux.sh",
-]) requireContains(read(buildScriptPath), buildScriptPath, "build_lib_love.sh");
-for (const buildScriptPath of [
-	"Tools/build-scripts/build_lib_macos.sh",
-	"Tools/build-scripts/build_lib_ios.sh",
-	"Tools/build-scripts/build_lib_android.sh",
-	"Tools/build-scripts/build_lib_linux.sh",
-]) requireContains(read(buildScriptPath), buildScriptPath, "build_lib_theora.sh");
-requireContains(read("Tools/build-scripts/build_lib_windows.bat"),
-	"Tools/build-scripts/build_lib_windows.bat", "build_lib_love_windows.bat");
-requireContains(read("Tools/build-scripts/build_lib_windows.bat"),
-	"Tools/build-scripts/build_lib_windows.bat", "build_lib_theora_windows.bat");
-
-const theoraBuildScriptPath = "Tools/build-scripts/build_lib_theora.sh";
-const theoraBuildScript = read(theoraBuildScriptPath);
-requireContains(theoraBuildScript, theoraBuildScriptPath,
-	"libogg is already built by Source/3rdParty/ogg/OggSources.c");
-requireContains(theoraBuildScript, theoraBuildScriptPath, "$THEORA_DIR/Lib");
-requireCount(theoraBuildScript, theoraBuildScriptPath, "$THEORA_DIR/Artifacts", 0);
-
-const theoraWindowsBuildScriptPath = "Tools/build-scripts/build_lib_theora_windows.bat";
-const theoraWindowsBuildScript = read(theoraWindowsBuildScriptPath);
-requireContains(theoraWindowsBuildScript, theoraWindowsBuildScriptPath, "Lib\\Windows");
-requireCount(theoraWindowsBuildScript, theoraWindowsBuildScriptPath, "Artifacts\\Windows", 0);
+for (const target of ["bgfx", "shaderc-lib"])
+	requireCount(bgfxXmake, bgfxXmakePath, `target("${target}")`, 1);
+requireCount(oggXmake, oggXmakePath, 'add_files("OggSources.c")', 1);
+requireCount(theoraXmake, theoraXmakePath, 'add_files("TheoraSources.c")', 1);
+requireCount(theoraXmake, theoraXmakePath, "OggSources.c", 0);
 
 const windowsCrossToolchainPath = "Dora-Example/Test/Love/Toolchains/ZigWindowsX86.cmake";
 const windowsCrossToolchain = fs.readFileSync(path.join(testRoot, "Toolchains/ZigWindowsX86.cmake"), "utf8");
@@ -498,19 +420,6 @@ for (let index = 1; index < rustTextureFormatOrder.length; index++) {
 		throw new Error(`${rustBgfxSafePath} TextureFormat ABI order is incorrect`);
 }
 
-for (const buildScriptPath of [
-	"Tools/build-scripts/build_lib_macos.sh",
-	"Tools/build-scripts/build_lib_ios.sh",
-	"Tools/build-scripts/build_lib_android.sh",
-	"Tools/build-scripts/build_lib_linux.sh",
-]) {
-	const buildScript = read(buildScriptPath);
-	requireContains(buildScript, buildScriptPath, "build_lib_bgfx.sh");
-}
-const windowsBuildScriptPath = "Tools/build-scripts/build_lib_windows.bat";
-const windowsBuildScript = read(windowsBuildScriptPath);
-requireContains(windowsBuildScript, windowsBuildScriptPath, "build_lib_bgfx_windows.bat");
-
 const windowsDirect3DWorkflowPath = "Dora-Example/Test/Love/WindowsDirect3DWorkflowTests.ps1";
 const windowsDirect3DWorkflow = readTest("WindowsDirect3DWorkflowTests.ps1");
 for (const contract of [
@@ -544,4 +453,4 @@ const linuxRendererBoundary = application.match(
 if (!linuxRendererBoundary)
 	throw new Error(`${applicationPath} changed the documented Linux renderer selection boundary`);
 
-console.log("LOVE_PLATFORM_BUILD_MANIFEST_AUDIT_PASS love=xmake-139-source-static+upstream-math+data+filesystem+drawable+texture+image+canvas+mesh+spritebatch+particlesystem+text+shader+audio-source+video-object+video-wrapper+videostream-wrapper+thread-object+thread-wrapper+thread-module+system-wrapper+timer-wrapper+event-wrapper+window-wrapper+keyboard-wrapper+mouse-cursor-wrapper+touch-wrapper+joystick-wrapper+physics-base-types+physics-body-wrapper+physics-world-wrapper+physics-fixture-contact-wrappers+physics-shape-wrapper+physics-joint-wrapper+graphics-info+graphics-capabilities+graphics-primitives+graphics-quad+canvas-constructor+shader-constructor+font-constructor+image-constructor+screenshot-wrapper+shader-state+font-state+graphics-print+canvas-wrapper+graphics-draw+graphics-transform-state+graphics-display-state+mesh-wrapper+spritebatch-wrapper+particlesystem-wrapper+font-wrapper+text-wrapper+shader-wrapper+source-wrapper+image-module+image-data+compressed-image-data+font+quad+sound+decoder+sounddata+glyphdata+rasterizer-wrappers+soloud-openmpt+libopenmpt+5-platform-artifacts adapters=3-per-platform windows=msvc-build+standalone-tests+zig-x86+direct3d-full dora-cs=ogg+linked-theora ogg=shared+xmake theora=portable+xmake+linked bimg=pvr3-etc2+pvrtc-logical-mips shaderc-abi=1.1.0 texture-format-abi=100+rust+platform-rebuild");
+console.log(`LOVE_PLATFORM_BUILD_MANIFEST_AUDIT_PASS sdl=${sdl} xmake=5-native-platforms+windows-csharp love=131-explicit+44-physics+46-box2d adapters=3 shaderc-abi=1.1.0 texture-formats=100`);

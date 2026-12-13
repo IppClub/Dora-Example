@@ -1,5 +1,6 @@
-import { App, Content, KeyName, Label, Node, Path, sleep, thread } from "Dora";
+import { App, Content, Director, KeyName, Label, Node, Path, sleep, thread } from "Dora";
 import { createSession, deleteSessionsByProjectRoot, getSession, setWorkMode } from "Agent/Session";
+import { hasMobileLLMConfig, isMobileLLMOpen } from "Dev/Mobile/LLMSetup";
 import { startMobileRemix } from "Dev/Mobile/Remix";
 
 // Use the real service adapter: mocks alone cannot detect an extra Lua self argument.
@@ -20,22 +21,36 @@ thread(() => {
 	if (!created.success) throw new Error(created.message);
 	const sessionId = created.session.id;
 	expect(created.session.workMode === "code", "New session must use the Web IDE default code mode");
+	// A fresh profile opens the modal setup automatically. Close only our own
+	// first-run sheet before testing the real session adapter.
+	expect(!isMobileLLMOpen(), "An unrelated configuration panel is already open");
+	const firstRun = !hasMobileLLMConfig();
 	const host = startMobileRemix({
 		entry: { id: "remix-service-test", title: "Service regression", workDir: projectRoot },
 		onBack: () => undefined,
 		onPlay: () => undefined,
 	});
 	sleep(0.5);
+	if (firstRun) {
+		const setup = findTagged(Director.systemUI, "mobile-llm-setup");
+		if (!setup) throw new Error("First-run configuration was not displayed");
+		const cancel = findTagged(setup, "mobile-llm-cancel");
+		if (!cancel) throw new Error("First-run configuration is missing Cancel");
+		cancel.emit("Tapped");
+		for (let i = 0; i < 20 && isMobileLLMOpen(); i++) sleep(0.025);
+		expect(!isMobileLLMOpen() && !setup.parent, "Configuration panel still intercepts mode switches");
+	}
 	if (!findTagged(host, "remix-scene")) throw new Error("Real service Remix scene did not render");
 	const input = findTagged(host, "remix-input");
-	if (input) {
-		findTagged(host, "remix-mode-plan")?.emit("Tapped");
+	if (!input) throw new Error("Missing Remix prompt input");
+	{
+		findTagged(host, "remix-mode-plan")!.emit("Tapped");
 		let shared = getSession(sessionId);
 		expect(shared.success && shared.session.workMode === "plan", "Mobile mode did not reach the shared Web IDE session");
 		expect(setWorkMode(sessionId, "code").success, "Shared service could not select code");
 		sleep(0.35);
 		expect(findTagged(host, "remix-input") === input, "External mode change replaced input");
-		findTagged(host, "remix-mode-plan")?.emit("Tapped");
+		findTagged(host, "remix-mode-plan")!.emit("Tapped");
 		shared = getSession(sessionId);
 		expect(shared.success && shared.session.workMode === "plan" && shared.messages.length === 0, "Mode change sent a prompt or diverged from shared session");
 		for (const text of ["a", "b", "c", "中文", "🙂"]) input.emit("TextInput", text);
@@ -69,5 +84,5 @@ thread(() => {
 	reopened.removeFromParent(true);
 	deleteSessionsByProjectRoot(projectRoot);
 	Content.remove(projectRoot);
-	Content.save(resultPath, `passed realServices=1 scene=1 polling=1 input=${input ? 1 : 0} suspendResumeDraft=1 sharedManualMode=1 savedMode=1 noPrompts=1\n`);
+	Content.save(resultPath, `passed realServices=1 scene=1 polling=1 input=1 firstRun=${firstRun ? 1 : 0} suspendResumeDraft=1 sharedManualMode=1 savedMode=1 noPrompts=1\n`);
 });

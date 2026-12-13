@@ -58,9 +58,18 @@ assert(loveNodeHeader.includes("class LoveNode : public Sprite")
 const childArguments = [...loveNode.matchAll(/\baddChild\(([^)]+)\)/g)].map(match => match[1]);
 assert(childArguments.length > 0 && childArguments.every(argument => argument === "audioNode"),
 	"only Dora AudioSource lifetime/spatial semantics may introduce LoveNode children");
-assert(loveNode.includes("bgfx::submit(SharedView.getId(), SharedDrawRenderer.getDefaultPass()->apply())")
-	&& loveNode.match(/bgfx::submit\(SharedView\.getId\(\), pass->apply\(\)/g)?.length >= 3,
-	"Love draw commands no longer submit directly through the Dora/bgfx renderer boundary");
+assert(loveNode.includes("bgfx::submit(SharedView.getId(), SharedDrawRenderer.getDefaultPass()->apply())"),
+	"Love primitives must submit their default renderer pass");
+for (const name of ["LoveTexturedMeshCommand", "LoveBufferedMeshCommand", "LoveDynamicMeshCommand"]) {
+	const start = loveNode.indexOf(`class ${name} final : public LoveRenderCommand`);
+	const command = loveNode.slice(start, loveNode.indexOf("\n};", start));
+	// Tracing can retain the program in a local before the same bgfx submission.
+	const direct = command.includes("bgfx::submit(SharedView.getId(), pass->apply(), 0,");
+	const traced = /const auto program = pass->apply\(\);[\s\S]*?bgfx::submit\(SharedView\.getId\(\), program, 0,/.test(command);
+	assert(start >= 0 && (direct || traced)
+		&& command.includes("pass == lastPass ? BGFX_DISCARD_ALL : BGFX_DISCARD_NONE"),
+		`${name} must submit each applied pass directly and preserve state between passes`);
+}
 assert(renderTarget.includes("void RenderTarget::submitAfterClear(")
 	&& renderTarget.includes("if (commands) commands();"),
 	"RenderTarget no longer accepts direct renderer command submission");

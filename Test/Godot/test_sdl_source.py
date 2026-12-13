@@ -38,6 +38,7 @@ def run_sdl3_controls(args, baseline):
         extra = folder / 'src/unknown.c'
         for case, path, reason in (
             ('source-changed', source, 'SDL vendor source differs'),
+            ('uikit-ime-changed', folder / 'src/video/uikit/SDL_uikitviewcontroller.m', 'SDL vendor source differs'),
             ('binary-changed', folder / 'android-project/app/src/main/res/mipmap-hdpi/ic_launcher.png', 'SDL vendor source differs'),
             ('license-missing', license_file, 'Retained SDL inventory differs'),
             ('extra-source', extra, 'Retained SDL inventory differs'),

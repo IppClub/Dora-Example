@@ -1,6 +1,28 @@
 -- Engine-rendered controls with deterministic services. No LLM/user-project writes.
 local D = require("Dora")
-local R = require("Dev.Mobile.Remix")
+local theme = require("Dev.Mobile.Theme").goTheme
+-- The composer draws its focus ring around the full panel. Observe the
+-- production meshes and their visibility, including when a rerender keeps the input.
+local visual = require("Dev.Mobile.Visual")
+local panel, ring
+local observed = setmetatable({SceneSurface=function(p)
+	local surface = visual.SceneSurface(p)
+	if p.radius==18 and p.borderWidth==theme.borderWidth then
+		local mount=surface.props.onMount
+		surface.props.onMount=function(node)
+			if mount then mount(node) end
+			if p.borderColor==theme.brand and p.fillColor==0 then ring=node end
+			if p.borderColor==theme.border and p.fillColor==theme.panel then panel=node end
+		end
+	end
+	return surface
+end}, {__index=visual})
+local env=setmetatable({require=function(name)
+	if name=="Dev.Mobile.Visual" then return observed end
+	return require(name)
+end},{__index=_G})
+local file=D.Path(D.Content.assetPath,"Script","Dev","Mobile","Remix.lua")
+local R=assert(load(D.Content:load(file),"@"..file,"t",env))()
 local I = require("Dev.Mobile.RemixInput")
 local function find(node, tag)
 	if node.tag == tag then return node end
@@ -36,23 +58,28 @@ D.thread(function()
 		local label=assert(find(input,"remix-input-text"))
 		local hint=assert(find(input,"remix-input-placeholder"))
 		local caret=assert(find(input,"remix-input-caret"))
-		local border=assert(find(input,"remix-input-border"))
+		local function focusState(active)
+			local border=assert(find(input,"remix-input-border"))
+			assert(not border.visible and panel and panel.visible and ring and ring.parent, "Missing composer border")
+			assert(ring.parent.parent==panel.parent and ring.parent.visible==active, "Composer focus ring visibility")
+			return border.color3:toRGB()==((active and theme.brand or theme.border) & 0xffffff)
+		end
 		local clip=assert(find(input,"remix-input-clip"))
 		local content=assert(find(input,"remix-input-content"))
 		local inputMeasure=assert(find(input,"remix-input-measure"))
 		assert(inputMeasure.parent==input and not inputMeasure.visible,"Metrics probe is not hidden/owned by input")
 		assert(D.tolua.cast(clip,"ClipNode") and label.parent==content and content.parent==clip and caret.parent==content,"Text/caret not clipped")
 		assert(hint.visible and label.text=="" and not caret.visible,"Idle placeholder/caret")
-		assert(border.color3:toRGB()==0x343b48,"Idle border not gray")
+		assert(focusState(false),"Wrong idle border")
 		D.sleep(0.1);D.App:saveScreenshot("/tmp/dora-remix-input-placeholder");D.sleep(0.15)
 		assert(not find(D.Director.entry,"remix-input-measure"),"Metrics probe was auto-attached to game scene")
 		input:emit("AttachIME")
 		assert(not hint.visible and caret.visible,"Focus did not hide placeholder/show caret")
-		assert(border.color3:toRGB()==0xffcc33,"Focused prompt border not gold")
+		assert(focusState(true),"Wrong active border")
 		D.sleep(0.1);D.App:saveScreenshot("/tmp/dora-remix-input-focus");D.sleep(0.5)
 		assert(D.App.reducedMotion or not caret.visible,"Caret did not blink")
 		input:emit("DetachIME");assert(hint.visible and not caret.visible,"Blur did not restore placeholder")
-		assert(border.color3:toRGB()==0x343b48,"Blur did not restore gray border")
+		assert(focusState(false),"Blur did not restore gray border")
 		input:emit("AttachIME")
 		input:emit("TextInput","中中文")
 		local measure=assert(D.Label("sarasa-mono-sc-regular",18,true))
@@ -91,7 +118,7 @@ D.thread(function()
 		input:emit("KeyDown","Down");input:emit("TextInput","[插入]")
 		find(host,"remix-mode-plan"):emit("Tapped")
 		assert(find(host,"remix-input")==input and not hint.visible,"Mode change replaced input")
-		assert(border.color3:toRGB()==0xffcc33,"Mode change lost focus highlight")
+		assert(focusState(true),"Mode change lost focus highlight")
 		input:emit("KeyDown","End");find(host,"remix-send"):emit("Tapped")
 		assert(#sent==2 and sent[2]:find("[插入]",1,true),"Caret edit lost on send")
 		input:emit("TextInput","AB")
@@ -99,11 +126,11 @@ D.thread(function()
 		input:emit("TextInput","X");assert(label.text=="XAB","Tap did not place caret")
 		input:emit("TextEditing","cancel",2);input:emit("TextEditing","");assert(label.text=="XAB","Composition cancel")
 		input:emit("DetachIME");assert(not hint.visible and not caret.visible,"Nonempty blur placeholder")
-		assert(border.color3:toRGB()==0x343b48,"Nonempty blur lost border state")
+		assert(focusState(false),"Nonempty blur lost border state")
 		input:emit("Tapped"); D.sleep(0.1)
-		assert(input.keyboardEnabled and border.color3:toRGB()==0xffcc33,"Real IME refocus did not highlight prompt")
+		assert(input.keyboardEnabled and focusState(true),"Real IME refocus did not highlight prompt")
 		find(host,"remix-focus-observer"):emit("TapFilter",{enabled=true,worldLocation=D.Vec2(-10000,-10000),location=D.Vec2(-10000,-10000)})
-		assert(not input.keyboardEnabled and border.color3:toRGB()==0x343b48,"Outside tap did not blur prompt")
+		assert(not input.keyboardEnabled and focusState(false),"Outside tap did not blur prompt")
 	end,debug.traceback)
 	host:removeFromParent(true);D.App.winSize=previousSize
 	for _,n in ipairs(hidden) do n.visible=true end

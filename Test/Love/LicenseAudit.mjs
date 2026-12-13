@@ -45,12 +45,18 @@ requireText("Source/3rdParty/Love/license.txt", [
 requireText("LICENSES.3rdparty.md", [
 	"[LOVE](https://github.com/love2d/love)",
 	"Source/3rdParty/Love/license.txt",
+	"[Box2D 2.3.2, LOVE-modified]",
+	"Source/3rdParty/Love/src/libraries/Box2D/Common/b2Settings.h",
 	"[libogg](https://gitlab.xiph.org/xiph/ogg)",
 	"Source/3rdParty/ogg/COPYING",
 	"[libtheora](https://gitlab.xiph.org/xiph/theora)",
 	"Source/3rdParty/theora/COPYING",
 	"[libopenmpt](https://lib.openmpt.org/libopenmpt/)",
 	"Source/3rdParty/libopenmpt/LICENSE",
+]);
+requireText("Source/3rdParty/Love/src/libraries/Box2D/Common/b2Settings.h", [
+	"Copyright (c) 2006-2009 Erin Catto",
+	"This notice may not be removed or altered from any source distribution.",
 ]);
 requireText("Source/3rdParty/ogg/COPYING", [
 	"Copyright (c) 2002, Xiph.org Foundation",
@@ -138,11 +144,29 @@ function auditSamples(relativeDirectory) {
 const runtimeSamples = auditSamples("OpenSource");
 const languageSamples = auditSamples("OpenSourceLanguage");
 
-for (const project of [
-	"Projects/macOS/Dora.xcodeproj/project.pbxproj",
-	"Projects/iOS/Dora.xcodeproj/project.pbxproj",
-]) {
-	requireText(project, ["LICENSES in Resources", "Shader in Resources"]);
+// xmake installs the asset tree for each Apple application separately.
+// Check both the selected folders and the actual paths relative to the root.
+const engine = read("Projects/xmake/engine.lua");
+const target = engine.slice(engine.indexOf('target("Dora")'));
+for (const [platform, assetRoot] of [["macosx", '"Assets"'], ["iphoneos", "ios_assets"]]) {
+	const start = target.indexOf(`\n    ${platform === "macosx" ? "if" : "elseif"} is_plat("${platform}") then`);
+	const stop = target.indexOf("\n    elseif is_plat(", start + 1);
+	if (start < 0 || stop < 0) throw new Error(`Missing ${platform} application target`);
+	const block = target.slice(start, stop).replace(/--[^\n]*/g, "").replace(/\s+/g, " ");
+	if (!block.includes('add_rules("xcode.application")'))
+		throw new Error(`${platform} must build an Apple app bundle`);
+	if (platform === "iphoneos" && !block.includes('local ios_assets = godot_test and "build/godot-ios/test-assets" or "Assets"'))
+		throw new Error("iOS must install the normal Assets tree outside the Godot test host");
+	const shaderPath = platform === "macosx" ? '"Assets/"' : 'ios_assets .. "/"';
+	const licensePath = platform === "macosx" ? '"Assets/LICENSES"' : 'ios_assets .. "/LICENSES"';
+	const resources = block.match(/for _, resource in ipairs\(\{([^}]+)\}\) do (.*?) end/);
+	if (!resources?.[1].includes('"Shader"') ||
+		!resources[2].includes(`add_installfiles(rootpath(${shaderPath} .. resource .. "/**"), {rootdir = rootpath(${assetRoot})})`))
+		throw new Error(`${platform} must install the Shader tree with its relative paths`);
+	const license = block.split("add_installfiles(").slice(1)
+		.find(item => item.startsWith(`rootpath(${licensePath})`));
+	if (!license?.split("})")[0].includes(`rootdir = rootpath(${assetRoot})`))
+		throw new Error(`${platform} must install Assets/LICENSES at the bundle resource root`);
 }
 
 console.log(`LOVE_LICENSE_AUDIT_PASS ${runtimeSamples} runtime sample(s), ${languageSamples} language sample(s)`);

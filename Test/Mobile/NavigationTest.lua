@@ -13,6 +13,11 @@ local function noAa(node)
 	node:eachChild(function(child) noAa(child);return false end)
 end
 local function item(id,kind) return {id=id,title=id,description="Navigation fixture",kind=kind or "local",workDir="/fixture/"..id,fileName="/fixture/"..id.."/init",installed=true} end
+-- Feed copies local entries to normalize their display titles.
+local function sameEntry(entry, expected)
+	return entry and entry.id==expected.id and entry.kind==expected.kind and entry.title==expected.title
+		and entry.workDir==expected.workDir and entry.fileName==expected.fileName
+end
 local a,b,c=item("A"),item("B"),item("C")
 local x,y=item("X","discover"),item("Y","discover")
 local localItems,discoverItems={a,b,c},{x,y}
@@ -68,7 +73,7 @@ D.thread(function()
 		-- Descendant world transforms are refreshed on the next frame.
 		D.sleep(0.03)
 		local after=input:convertToWorldSpace(D.Vec2.zero)
-		assert(input.parent==page,"Composer is outside moving page")
+		assert(find(page,"remix-input")==input,"Composer is outside moving page")
 		assert(math.abs(after.x-before.x-expected*D.App.devicePixelRatio)<=1,"Composer did not move with whole page: "..tostring(after.x-before.x).." expected "..tostring(expected*D.App.devicePixelRatio))
 		if dx==-20 then
 			D.sleep(0.3);assert(page.parent and math.abs(page.x-expected)<0.01,"Polling reset active gesture")
@@ -94,12 +99,16 @@ D.thread(function()
 	end
 	local ok,err=xpcall(function()
 		A.setMobileLargeText(false);assert(A.getMobileLargeText() and A.mobileFontScale==1.16,"Legacy setting restored small text")
-		feed=start();title("A");assert(remembered==a,"Initial Feed card was not remembered");noAa(feed)
+		feed=start();title("A");assert(sameEntry(remembered,a),"Initial Feed card was not remembered");noAa(feed)
 		synced(true);title("A")
-		feed:emit("RestoreFeedEntry",b);title("B");assert(remembered==b,"Restored Feed card was not remembered")
-		find(feed,"mobile-feed-remix"):emit("Tapped");assert(selected==b and not feed.visible)
+		feed:emit("RestoreFeedEntry",b);title("B");assert(sameEntry(remembered,b),"Restored Feed card was not remembered")
+		find(feed,"mobile-feed-remix"):emit("Tapped");assert(sameEntry(selected,b) and not feed.visible)
 		noAa(remix)
-		local back=assert(find(remix,"remix-back"));assert(back.x>D.App.safeArea.width/2 and back.width>=44 and back.height>=44,"Back is not top-right/touch-sized")
+		local back=assert(find(remix,"remix-back"))
+		local safe=D.App.safeArea
+		assert(back.touchEnabled and back.swallowTouches and back.width==32 and back.height==44,"Back touch region")
+		assert(back.x==safe.left+12 and back.y+back.height==safe.top-20,"Back must stay at the top left")
+		assert(back.x+back.width<find(remix,"remix-title").parent.x,"Back overlaps title")
 		D.sleep(0.1);D.App:saveScreenshot("/tmp/dora-navigation-remix");D.sleep(0.1)
 		gesture(150,0);assert(remix.parent and not feed.visible,"Right swipe went back")
 		gesture(-20,0);assert(remix.parent,"Short swipe went back")
@@ -114,13 +123,17 @@ D.thread(function()
 		localItems={c,a,{id="B renamed",title="B renamed",description="",kind="local",workDir=b.workDir,fileName=b.fileName}}
 		gesture(-160,0);assert(not remix.parent and feed.visible,"Left swipe did not return");title("B renamed")
 		discoverItems={y,x};synced(true);title("B renamed")
-		find(feed,"mobile-feed-play"):emit("Tapped");assert(played.fileName==b.fileName,"Play selected wrong project")
+		find(feed,"mobile-feed-play"):emit("Tapped")
+		-- The cartridge animation hands off after 0.74 s, or immediately with reduced motion.
+		local deadline=D.App.runningTime+1.5
+		while not played and D.App.runningTime<deadline do D.sleep(0) end
+		assert(sameEntry(played,localItems[3]),"Play selected wrong project")
 		feed:removeFromParent(true);feed=start(played);title("B renamed")
 		find(feed,"mobile-feed-remix"):emit("Tapped");find(remix,"remix-back"):emit("Tapped");assert(feed.visible and not remix.parent);title("B renamed")
 		feed:removeFromParent(true);feed=start(b,{["local"]=b,["discover"]=y});title("B renamed")
-		find(feed,"mobile-feed-discover-tab"):emit("Tapped");title("Y")
-		find(feed,"mobile-feed-local-tab"):emit("Tapped");title("B renamed")
-		feed:removeFromParent(true);feed=start(x);title("X");assert(remembered==x,"Discover Feed card was not remembered")
+		find(feed,"mobile-feed-scene-toggle"):emit("Tapped");title("Y")
+		find(feed,"mobile-feed-scene-toggle"):emit("Tapped");title("B renamed")
+		feed:removeFromParent(true);feed=start(x);title("X");assert(sameEntry(remembered,x),"Discover Feed card was not remembered")
 		discoverItems={x,y};synced(true);title("X")
 		feed:removeFromParent(true);localItems={};feed=start();title("X")
 		feed:removeFromParent(true);discoverItems={};feed=start();assert(not find(feed,"mobile-feed-current-title"),"Empty Feed should not invent card")
@@ -130,5 +143,5 @@ D.thread(function()
 	if feed and feed.parent then feed:removeFromParent(true) end
 	D.App.winSize=previousSize
 	for _,n in ipairs(hidden) do n.visible=true end
-	D.Content:save("/tmp/dora-navigation.result",ok and "passed largeOnly=1 noAa=1 backTopRight=1 leftSwipe=1 wholePageDrag=1 stationaryObserver=1 springBack=1 pollingDuringDrag=1 verticalLock=1 inputGuard=1 busyGuard=1 localDefault=1 emptyFallback=1 restoreRenamedReordered=1 remixBack=1 playRecreate=1 catalogSyncPin=1 discoverOrigin=1 perTabRestore=1 rememberedCard=1 noLLM=1\n" or "failed "..tostring(err))
+	D.Content:save("/tmp/dora-navigation.result",ok and "passed largeOnly=1 noAa=1 backTopLeft=1 leftSwipe=1 wholePageDrag=1 stationaryObserver=1 springBack=1 pollingDuringDrag=1 verticalLock=1 inputGuard=1 busyGuard=1 localDefault=1 emptyFallback=1 restoreRenamedReordered=1 remixBack=1 playRecreate=1 catalogSyncPin=1 discoverOrigin=1 perTabRestore=1 rememberedCard=1 noLLM=1\n" or "failed "..tostring(err))
 end)

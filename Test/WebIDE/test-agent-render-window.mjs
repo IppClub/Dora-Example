@@ -66,7 +66,9 @@ assert.match(
 	/return <Box data-agent-composer-compact=[\s\S]*?backgroundColor:Color\.Background,flexShrink:0/,
 	"the composer container must retain the transcript background",
 );
-assert.match(agentComposerSource, /borderRadius:compact\?2:3,backgroundColor:Color\.BackgroundDark,overflow:'hidden'/,
+assert.match(agentComposerSource, /\.\.\.agentInputSurface\(compact\)/, "the composer must use the shared input surface");
+const inputStyle = await readFile(path.resolve("../../Studio/packages/agent-ui/src/AgentInputStyle.ts"), "utf8");
+assert.match(inputStyle.replace(/\s+/g, ""), /agentInputSurface=\(compact=false\)=>\(\{border:.+?borderRadius:compact\?2:3,backgroundColor:Color\.BackgroundDark,overflow:'hidden'/,
 	"the bordered input surface must retain the current contrasting background");
 
 console.log("Agent render window bounded-tail and reveal tests passed.");

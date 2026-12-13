@@ -15,6 +15,24 @@ cmake --build build/video --config Release --parallel 4
 ctest --test-dir build/video -C Release --output-on-failure --no-tests=error
 ```
 
+To exercise the SDL3 device and file backends, pass the engine's matching
+library at configure time. For an ARM64 macOS Release build, use the following
+from Dora-Example with `DORA_SSR_ROOT` set to the engine checkout.
+
+```sh
+cmake -S Test/Video -B build/video-sdl3 -DCMAKE_BUILD_TYPE=Release \
+  -DDORA_SDL3_LIBRARY="$DORA_SSR_ROOT/build/macosx/arm64/release/libSDL3.a"
+cmake --build build/video-sdl3 --parallel 4
+ctest --test-dir build/video-sdl3 --output-on-failure --no-tests=error
+```
+
+This runs the native queue and controls tests with SDL_IOStream and adds
+two tests using SDL's dummy audio driver. The recording test checks device
+selection, an overfilled input queue, and fresh samples after draining it.
+The SoLoud test exercises a large mixer request, seek, pause, resume, stop,
+and shutdown with an active voice across twenty sample-rate/channel layouts.
+Physical microphone input and speaker output require separate verification.
+
 `VideoPlaybackTests.cpp` compares every displayed YUV frame with a sequentially
 decoded reference, including duplicate frames, forward/backward and paused seeks,
 seeks after EOF, keyframes across page boundaries, missing EOS, truncated headers

@@ -19,6 +19,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE. */
 
 #include "Love/LoveRuntime.h"
+#include "SDL_version.h"
 
 #include <emscripten/emscripten.h>
 
@@ -90,6 +91,15 @@ extern "C" EMSCRIPTEN_KEEPALIVE int dora_web_love_link_probe()
 {
 	Dora::Love::LoveRuntime runtime;
 	lastError.clear();
+#if SDL_MAJOR_VERSION >= 3
+	const int linkedVersion = SDL_GetVersion();
+	if (linkedVersion != SDL_VERSION)
+	{
+		lastError = "Web SDL headers " + std::to_string(SDL_VERSION)
+			+ " do not match the linked port " + std::to_string(linkedVersion);
+		return 0;
+	}
+#endif
 	std::ifstream fontFile("/love-fixture.ttf", std::ios::binary);
 	if (!fontFile)
 	{

@@ -181,24 +181,6 @@ const expected = new Set([
 	"src/modules/joystick/wrap_JoystickModule.h",
 	"src/modules/physics/Body.cpp",
 	"src/modules/physics/Body.h",
-	"src/modules/physics/Contact.cpp",
-	"src/modules/physics/Contact.h",
-	"src/modules/physics/Fixture.cpp",
-	"src/modules/physics/Fixture.h",
-	"src/modules/physics/World.cpp",
-	"src/modules/physics/World.h",
-	"src/modules/physics/wrap_Body.cpp",
-	"src/modules/physics/wrap_Body.h",
-	"src/modules/physics/wrap_Contact.cpp",
-	"src/modules/physics/wrap_Contact.h",
-	"src/modules/physics/wrap_Fixture.cpp",
-	"src/modules/physics/wrap_Fixture.h",
-	"src/modules/physics/wrap_Joint.cpp",
-	"src/modules/physics/wrap_Joint.h",
-	"src/modules/physics/wrap_Shape.cpp",
-	"src/modules/physics/wrap_Shape.h",
-	"src/modules/physics/wrap_World.cpp",
-	"src/modules/physics/wrap_World.h",
 	"src/modules/physics/Shape.cpp",
 	"src/modules/physics/Shape.h",
 	"src/modules/physics/Joint.cpp",
@@ -281,10 +263,31 @@ for (const type of [
 	"SpriteBatch", "Text", "Texture", "Video",
 ]) expected.add(`src/modules/graphics/wrap_${type}.cpp`);
 
+// LOVE uses its vendored Box2D implementation. Pin the complete directory
+// inventories, including file names and contents, to the reviewed checkout.
+// Normalize text line endings to keep the digest stable on Windows.
+const physicsInventories = [
+	["src/libraries/Box2D", 94, "030b443623c0950a434eafdbea77b6f0a9f30a8d3cfa87181b094f68a7047a38"],
+	["src/modules/physics/box2d", 88, "498a662359e88e871f2a85c8b56d1cefe3bf6ad773a26930787f6fe43cd6743a"],
+];
+for (const [directory, count, expectedHash] of physicsInventories) {
+	const entries = collect(path.join(loveRoot, directory), directory).sort();
+	const hash = crypto.createHash("sha256");
+	for (const file of entries) {
+		const text = fs.readFileSync(path.join(loveRoot, file), "utf8").replaceAll("\r\n", "\n");
+		const digest = crypto.createHash("sha256").update(text).digest("hex");
+		hash.update(`${file}\0${digest}\n`);
+		expected.add(file);
+	}
+	if (entries.length !== count || hash.digest("hex") !== expectedHash)
+		throw new Error(`Unexpected LOVE 11.5 physics inventory in ${directory}`);
+}
+
 function collect(directory, prefix = "") {
 	const result = [];
 	for (const entry of fs.readdirSync(directory, {withFileTypes: true})) {
-		if (entry.name === "Artifacts" || entry.name === "build" || entry.name === ".xmake")
+		if (entry.name === "Artifacts" || entry.name === "build" || entry.name === ".xmake"
+			|| (entry.isFile() && entry.name === ".DS_Store"))
 			continue;
 		const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
 		const absolute = path.join(directory, entry.name);
@@ -320,13 +323,8 @@ if (missing.length || extra.length) {
 	process.exit(1);
 }
 
-if ([...actual].some(file => file.includes("Box2D") || file.includes("modules/physics/box2d/"))) {
-	throw new Error("LOVE Box2D backend sources must not return to the curated Dora subset");
-}
-
 const upstreamHashes = new Map([
 	["src/common/Variant.h", "5e59a166419d207f56c3378e69d670306d49100bfea6abfe9720468eda5e6e6d"],
-	["src/common/Variant.cpp", "6097662c015fab4571eda65e1891aef1232ea7d8c7fcbac214cc0e8a0822fb04"],
 	["src/modules/thread/wrap_Channel.h", "5482e9283dfd2689504ea45aa80fb58e324dec2fde11d51b8aa659ec2ca3ab57"],
 	["src/modules/thread/wrap_LuaThread.h", "ee51a2df02b400de60413655280dd3f37b0617f9fee86b1f3791d827a124763f"],
 	["src/modules/thread/wrap_ThreadModule.h", "aaaa65631378237c83ac245060e89ed469b04369f117399cb220251f3a0e359d"],
@@ -390,7 +388,6 @@ const upstreamHashes = new Map([
 	["src/modules/filesystem/wrap_FileData.h", "f8287ad106a56fc52b28adc186fee89e2746a877d3a08e0f33410897b182cc49"],
 	["src/modules/filesystem/Filesystem.h", "d371f14b64a976cc9deeb326d4871860d9be78e99c9644cd92d0ffda74db4ae8"],
 	["src/modules/filesystem/wrap_Filesystem.h", "a212422bd9b765eb2dce8675681513d0f811a0620e110d48b507305385a85791"],
-	["src/common/config.h", "fbfe39ca99f528a513706f6c30ee27a17c674d35f08ad9f3980ed9807728d896"],
 	["src/common/pixelformat.cpp", "b81189333675ccbda6992e8751f54cc06f7e6cae027b7c2410b3b7c79487c28e"],
 	["src/common/pixelformat.h", "4330214e03ec33fcecd3be466f9dcb60451bcefacc5168e811458125ae10a394"],
 	["src/libraries/utf8/utf8.h", "90643c1044a58020af389dc8eb73099fc8327a12d0731a1101acb277e03e6a3b"],
@@ -442,11 +439,18 @@ const upstreamHashes = new Map([
 	["src/modules/sound/wrap_SoundData.h", "e859cbf279ed88b405815ad92d7038797e73e590f943791e5314d30a75bb466f"],
 	["src/modules/sound/wrap_SoundData.lua", "e6da7d749cc2c0e37927bd312404fb59f1cff692d9c957bf4993372933315ff8"],
 ]);
-for (const [file, expectedHash] of upstreamHashes) {
+// Dora-owned changes to the retained sources, pinned separately from upstream.
+const adaptedHashes = new Map([
+	// ed2368e6fe preserves integral Variant values when transferring to Lua.
+	["src/common/Variant.cpp", "c6712db1c57d7fb82fa8a9d5d54743a7bfaffb28a0d7eb04c23fe8028ba9ace3"],
+	// 914041134c enables the POSIX paths on Emscripten.
+	["src/common/config.h", "de8359ea73de4167724b7f7e7d08b60425269699aac4c7ac6a220fe036b2ea78"],
+]);
+for (const [file, expectedHash] of [...upstreamHashes, ...adaptedHashes]) {
 	const actualHash = crypto.createHash("sha256")
 		.update(fs.readFileSync(path.join(loveRoot, file))).digest("hex");
 	if (actualHash !== expectedHash)
-		throw new Error(`LOVE 11.5 upstream hash mismatch: ${file}`);
+		throw new Error(`LOVE 11.5 source hash mismatch: ${file}`);
 }
 
-console.log(`LOVE_UPSTREAM_SOURCE_SUBSET_AUDIT_PASS files=${actual.size} runtime=117 wrappers=58 box2d=removed upstream_hashes=${upstreamHashes.size}`);
+console.log(`LOVE_UPSTREAM_SOURCE_SUBSET_AUDIT_PASS files=${actual.size} physics_files=${physicsInventories.reduce((n, [, count]) => n + count, 0)} upstream_hashes=${upstreamHashes.size} adapted_hashes=${adaptedHashes.size}`);

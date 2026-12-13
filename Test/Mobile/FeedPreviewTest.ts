@@ -1,4 +1,4 @@
-import { App, Content, Node, Size, Vec2, sleep, thread } from "Dora";
+import { App, Content, Node, Size, Vec2, sleep, thread, tolua, TypeName } from "Dora";
 import { startMobileFeed } from "Dev/Mobile/Feed";
 
 const resultPath = "/tmp/dora-mobile-feed-preview.result";
@@ -60,13 +60,22 @@ thread(() => {
 	const scene = find(host, "mobile-feed-scene")!;
 	const header = find(host, "mobile-feed-header")!;
 	const card = findPrefix(host, "mobile-feed-card-")!;
-	const indexBadge = find(host, "mobile-feed-index")!;
-	expect(header.order > card.order, "dragging card can cover the fixed header");
+	const indexBadge = find(card, "mobile-feed-index")!;
+	const clip = tolua.cast(card.parent, TypeName.ClipNode)!;
+	expect(clip !== undefined && clip.stencil !== undefined && !clip.inverted, "dragging cards must use a non-inverted stencil");
+	expect(header.parent === clip.parent && header.order > clip.order, "card layer can cover the fixed header");
+	const sceneY = (node: Node.Type) => scene.convertToNodeSpace(node.convertToWorldSpace(Vec2.zero)).y;
+	const headerY = sceneY(header);
+	const clipY = sceneY(clip);
+	const badgeY = sceneY(indexBadge);
+	const cardY = card.position.y;
 	scene.emit("TapBegan");
 	scene.emit("TapMoved", { delta: Vec2(0, 720) });
-	expect(card.position.y > 0, "vertical drag preview did not move the card");
-	expect(indexBadge.opacity === 0, "dragging index remained visible inside the fixed header");
+	expect(math.abs(card.position.y - cardY - 720) < 0.01, "vertical drag preview lost card displacement");
+	// Let the scene graph propagate the card transform to its children before reading world coordinates.
 	sleep(0.2);
+	expect(math.abs(sceneY(header) - headerY) < 0.01 && math.abs(sceneY(clip) - clipY) < 0.01, "header or clipping region moved with the card");
+	expect(indexBadge.opacity === 1 && math.abs(sceneY(indexBadge) - badgeY - 720) < 0.01, "index must follow the card within the clipped layer");
 	const dragScreenshot = App.saveScreenshot("/tmp/dora-mobile-feed-drag-layer");
 	sleep(0.3);
 	Content.save(resultPath, `${screenshot}\n${dragScreenshot}\nvisual=${App.visualSize.width}x${App.visualSize.height} buffer=${App.bufferSize.width}x${App.bufferSize.height} dpr=${App.devicePixelRatio} hostScale=${host.scaleX},${host.scaleY} safe=${App.safeArea.x},${App.safeArea.y},${App.safeArea.width},${App.safeArea.height}\nheaderOrder=${header.order} cardOrder=${card.order} cardY=${card.position.y}`);

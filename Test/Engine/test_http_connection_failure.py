@@ -126,12 +126,14 @@ return 0
 '''.replace("REFUSED", json.dumps(refused_url)).replace("SUCCESS", json.dumps(success_url)), encoding="utf-8")
     prefix = [str(engine.resolve()), "--asset", str(ROOT / "Assets"), "cli"]
     subprocess.run([*prefix, "--help"], env={**env, "DORA_CLI_SCRIPT": str(script)}, check=True, timeout=45)
-    port = refused_url.split(":")[2].split("/")[0]
-    result = subprocess.run([*prefix, "status", "-p", str(project), "--port", port, "--timeout", "1", "--json"],
+    env = dict(env, DORA_CLI_SCRIPT=str(Path(__file__).resolve().parents[1] / "support/cli_loopback.lua"),
+               DORA_TEST_CLI_PATH=str(ROOT / "Assets/Script/Dev/cli.lua"),
+               DORA_TEST_CLI_PORT=refused_url.split(":")[2].split("/")[0])
+    result = subprocess.run([*prefix, "status", "-p", str(project), "--timeout", "1", "--json"],
                             env=env, capture_output=True, text=True, timeout=15)
     assert result.returncode == 1, result
     assert json.loads(result.stdout)["code"] == "DORA_SERVICE_UNAVAILABLE", result.stdout
-    result = subprocess.run([*prefix, "doctor", "-p", str(project), "--port", port, "--timeout", "1"],
+    result = subprocess.run([*prefix, "doctor", "-p", str(project), "--timeout", "1"],
                             env=env, capture_output=True, text=True, timeout=15)
     assert result.returncode == 0 and "Service error:" in result.stdout, result
     print("PASS: real CLI status and doctor report unavailable service")

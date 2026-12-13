@@ -928,7 +928,8 @@ add("physics", "getDistance", function()
 	equal(distance, 5, "fixture distance")
 	equal(x1, 2, "first fixture closest x")
 	equal(y1, 0, "first fixture closest y")
-	equal(x2, 7, "second fixture closest x")
+	-- Box2D converts meters to pixels in float32. At x=7 one ULP is 2^-21.
+	assert(math.abs(x2 - 7) <= 2^-21, "second fixture closest x: " .. tostring(x2))
 	equal(y2, 0, "second fixture closest y")
 end)
 
@@ -1108,7 +1109,11 @@ add("window", "getFullscreen", function()
 end)
 
 add("window", "getFullscreenModes", function()
-	equal(#love.window.getFullscreenModes(1), 0, "no host fullscreen modes")
+	local modes = love.window.getFullscreenModes(1)
+	local width, height = love.window.getMode()
+	equal(#modes, 1, "single virtual display mode")
+	equal(modes[1].width, width, "virtual display width")
+	equal(modes[1].height, height, "virtual display height")
 end)
 
 add("window", "setFullscreen", function()

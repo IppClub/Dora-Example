@@ -43,6 +43,19 @@ requireText("Projects/Android/Dora/app/src/main/java/org/ippclub/dorassr/MainAct
 	"audioManager.isMusicActive()",
 ]);
 if (sdl3) {
+	// SDL3 runs a scene delegate on iOS 13+. Its cold and warm URL paths
+	// must both preserve the file provider grant without a second raw drop.
+	requireText("Source/3rdParty/SDL3/src/video/uikit/SDL_uikitappdelegate.m", [
+		"[SDLUIKitSceneDelegate getSceneDelegateClassName]",
+		"[self handleURL:context.URL]", "[self handleURL:url]",
+	]);
+	requireText("Source/Basic/Application.mm", [
+		"DoraGameSceneDelegate : SDLUIKitSceneDelegate",
+		"getSceneDelegateClassName", "config.delegateClass = [DoraGameSceneDelegate class]",
+		"receiveGameDocuments(connectionOptions.URLContexts)", "receiveGameDocuments(URLContexts)",
+		"if (!url.isFileURL) [super handleURL:url]",
+		"[url startAccessingSecurityScopedResource]", "[receiver copyURL:url]",
+	]);
 	const bridge = "Source/3rdParty/SDL3/android-project/app/src/main/java";
 	const java = fs.readFileSync(path.join(doraSSRRoot, bridge, "org/libsdl/app/SDLActivity.java"), "utf8");
 	const version = fs.readFileSync(path.join(doraSSRRoot, "Source/3rdParty/SDL3/include/SDL3/SDL_version.h"), "utf8");
@@ -71,8 +84,14 @@ if (sdl3) {
 }
 requireText("Source/Input/Keyboard.cpp", [
 	"SDL_HINT_ENABLE_SCREEN_KEYBOARD",
-	"bool oldDown = _newCodeStates[key]",
-	"bool oldDown = _newKeyStates[key]",
+	...(sdl3 ? [
+		"byScan ? _newCodeStates : _newKeyStates",
+		"const bool wasDown = states[index]",
+		"if (down != wasDown)",
+	] : [
+		"bool oldDown = _newCodeStates[key]",
+		"bool oldDown = _newKeyStates[key]",
+	]),
 ]);
 
 console.log("LOVE_MOBILE_SYSTEM_HOST_AUDIT_PASS ios=AudioToolbox+AVAudioSession android=Vibrator+AudioManager+IME");

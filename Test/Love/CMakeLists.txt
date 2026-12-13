@@ -76,7 +76,28 @@ target_link_libraries(dora_love_theoradec PUBLIC dora_love_ogg)
 
 # Standalone tests compile the same curated source list as the xmake `love`
 # library. Engine targets consume the xmake artifact instead.
+if(EXISTS "${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/box2d/Physics.cpp")
+	set(DORA_LOVE_BOX2D ON)
+	file(GLOB DORA_LOVE_PHYSICS_SOURCES CONFIGURE_DEPENDS
+		"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/box2d/*.cpp")
+	file(GLOB_RECURSE DORA_LOVE_BOX2D_SOURCES CONFIGURE_DEPENDS
+		"${DORA_LOVE_UPSTREAM_ROOT}/src/libraries/Box2D/*.cpp")
+else()
+	set(DORA_LOVE_PHYSICS_SOURCES
+		"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/Contact.cpp"
+		"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/Fixture.cpp"
+		"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/World.cpp"
+		"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/wrap_Body.cpp"
+		"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/wrap_Contact.cpp"
+		"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/wrap_Fixture.cpp"
+		"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/wrap_Joint.cpp"
+		"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/wrap_Shape.cpp"
+		"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/wrap_World.cpp"
+	)
+endif()
 add_library(dora_love_common STATIC
+	${DORA_LOVE_PHYSICS_SOURCES}
+	${DORA_LOVE_BOX2D_SOURCES}
 	"${DORA_LOVE_UPSTREAM_ROOT}/src/common/Object.cpp"
 	"${DORA_LOVE_UPSTREAM_ROOT}/src/common/types.cpp"
 	"${DORA_LOVE_UPSTREAM_ROOT}/src/common/Reference.cpp"
@@ -130,17 +151,8 @@ add_library(dora_love_common STATIC
 	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/joystick/wrap_Joystick.cpp"
 	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/joystick/wrap_JoystickModule.cpp"
 	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/Body.cpp"
-	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/Contact.cpp"
-	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/Fixture.cpp"
 	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/Shape.cpp"
 	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/Joint.cpp"
-	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/World.cpp"
-	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/wrap_Body.cpp"
-	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/wrap_Contact.cpp"
-	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/wrap_Fixture.cpp"
-	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/wrap_Joint.cpp"
-	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/wrap_Shape.cpp"
-	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/physics/wrap_World.cpp"
 	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/filesystem/File.cpp"
 	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/filesystem/FileData.cpp"
 	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/filesystem/Filesystem.cpp"
@@ -218,10 +230,19 @@ add_library(dora_love_common STATIC
 	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/thread/wrap_ThreadModule.cpp"
 	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules/video/wrap_VideoStream.cpp"
 )
+if(DORA_LOVE_BOX2D)
+	target_compile_definitions(dora_love_common PUBLIC DORA_LOVE_BOX2D)
+	# Count actual Box2D allocations across runtime close instead of inspecting
+	# the old adapter's mock handle tables.
+	set_source_files_properties("${DORA_LOVE_UPSTREAM_ROOT}/src/libraries/Box2D/Common/b2Settings.cpp"
+		PROPERTIES COMPILE_DEFINITIONS "b2Alloc=loveTestAlloc;b2Free=loveTestFree")
+	target_sources(dora_love_common PRIVATE Box2DAllocations.cpp)
+endif()
 target_compile_definitions(dora_love_common PRIVATE LOVE_PROXY_USERVALUES=5)
 target_include_directories(dora_love_common PUBLIC
 	"${DORA_LOVE_UPSTREAM_ROOT}/src"
 	"${DORA_LOVE_UPSTREAM_ROOT}/src/modules"
+	"${DORA_LOVE_UPSTREAM_ROOT}/src/libraries"
 	"${DORA_LUA_ROOT}"
 	"${DORA_ZLIB_ROOT}"
 )
@@ -246,6 +267,9 @@ target_link_libraries(dora_love_runtime PUBLIC
 
 add_executable(dora_love_runtime_tests LoveRuntimeTests.cpp)
 target_link_libraries(dora_love_runtime_tests PRIVATE dora_love_runtime)
+if(EXISTS "${DORA_SOURCE_ROOT}/3rdParty/fmt/format.cpp")
+	target_sources(dora_love_runtime_tests PRIVATE "${DORA_SOURCE_ROOT}/3rdParty/fmt/format.cpp")
+endif()
 target_compile_definitions(dora_love_runtime_tests PRIVATE
 	DORA_LOVE_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/Fixtures"
 	DORA_LOVE_TEST_DORA_ROOT="${DORA_SSR_ROOT}"
@@ -310,6 +334,10 @@ target_include_directories(dora_playrho_ghost_topology_tests PRIVATE
 	"${DORA_SOURCE_ROOT}/3rdParty"
 )
 
+if(DORA_LOVE_BOX2D)
+	target_link_libraries(dora_playrho_ghost_topology_tests PRIVATE dora_love_common)
+endif()
+
 enable_testing()
 add_test(NAME dora_love_runtime_tests COMMAND dora_love_runtime_tests)
 add_test(NAME dora_playrho_ghost_topology_tests COMMAND dora_playrho_ghost_topology_tests)
@@ -335,3 +363,8 @@ if(DORA_NODE_EXECUTABLE)
 	add_test(NAME dora_love_render_allocation_audit
 		COMMAND "${DORA_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/LoveRenderAllocationAuditTests.mjs")
 endif()
+
+# The native executable and Node audits must inspect the same checkout, even
+# when CTest is launched later or the shell points at another engine tree.
+get_property(DORA_LOVE_TEST_NAMES DIRECTORY PROPERTY TESTS)
+set_tests_properties(${DORA_LOVE_TEST_NAMES} PROPERTIES ENVIRONMENT "DORA_SSR_ROOT=${DORA_SSR_ROOT}")

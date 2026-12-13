@@ -1,4 +1,9 @@
+#ifdef DORA_LOVE_BOX2D
+#include <Box2D/Box2D.h>
+#else
 #include "Love/LovePhysicsFilter.h"
+#endif
+#include "playrho/Filter.hpp"
 #include "playrho/d2/Body.hpp"
 #include "playrho/d2/ChainShapeConf.hpp"
 #include "playrho/d2/EdgeShapeConf.hpp"
@@ -189,6 +194,27 @@ int main()
 		"PlayRho groupIndex unexpectedly overrode enabled masks");
 	require(!pr::ShouldCollide(positiveGroupA, pr::Filter{0u, 0u, 301}),
 		"PlayRho category/mask filtering changed for different groups");
+#ifdef DORA_LOVE_BOX2D
+	// Verify the collision policy through the backend used by love.physics.
+	b2World world({0, 0});
+	b2BodyDef definition;
+	b2CircleShape filterCircle;
+	filterCircle.m_radius = 1;
+	auto* fixtureA = world.CreateBody(&definition)->CreateFixture(&filterCircle, 1);
+	auto* fixtureB = world.CreateBody(&definition)->CreateFixture(&filterCircle, 1);
+	const auto collides = [&](uint16 bits, int16 groupA, int16 groupB) {
+		b2Filter filter;
+		filter.categoryBits = filter.maskBits = bits;
+		filter.groupIndex = groupA;
+		fixtureA->SetFilterData(filter);
+		filter.groupIndex = groupB;
+		fixtureB->SetFilterData(filter);
+		return b2ContactFilter{}.ShouldCollide(fixtureA, fixtureB);
+	};
+	require(collides(0, 300, 300), "Love positive group did not override disabled masks");
+	require(!collides(0xffff, -300, -300), "Love negative group did not override enabled masks");
+	require(!collides(0, 300, 301), "Love different groups did not fall back to category/mask filtering");
+#else
 	require(Dora::Love::shouldPhysicsFiltersCollide(
 		Dora::Love::PhysicsFilter{0u, 0u, 300}, Dora::Love::PhysicsFilter{0u, 0u, 300}),
 		"Love positive group did not override disabled masks");
@@ -199,6 +225,7 @@ int main()
 	require(!Dora::Love::shouldPhysicsFiltersCollide(
 		Dora::Love::PhysicsFilter{0u, 0u, 300}, Dora::Love::PhysicsFilter{0u, 0u, 301}),
 		"Love different groups did not fall back to category/mask filtering");
+#endif
 
 	const auto localCenter = pr::Length2{0.5_m, 0_m};
 	auto body = pd::Body{pd::BodyConf{}.Use(pd::Sweep{

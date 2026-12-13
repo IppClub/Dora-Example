@@ -15,7 +15,7 @@ POST /agent/runtime/automatic with {"enabled":true|false}:
 CLI equivalents:
   dora cli agent status
   dora cli agent reload
-Both accept --host, --port and --timeout, emit one JSON object, and return
+Both connect to 127.0.0.1:8866, accept --timeout, emit one JSON object, and return
 exit code 0 on success or 1 on failure. Reload never stops active tasks.
 
 Automatic detection compares actual generated Agent Lua sources, including

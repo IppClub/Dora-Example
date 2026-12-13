@@ -36,11 +36,20 @@ assert.match(webServer, /seen\[targetFile\] = entry/);
 assert.match(webServer, /App\.runningTime >= readyDeadline/);
 assert.match(webServer, /App\.runningTime >= deadline/);
 
-assert.match(buildTool, /payload\.id !== requestId/);
-assert.match(buildTool, /payload\.name === "TranspileTSProbe"/);
-assert.match(buildTool, /payload\.name !== "TranspileTS"/);
-assert.match(buildTool, /App\.runningTime >= readyDeadline/);
-assert.match(buildTool, /App\.runningTime >= buildDeadline/);
+// The agent delegates to the shared server. Both transports must still
+// correlate the request, enforce deadlines, and propagate cancellation.
+assert.match(buildTool, /const moduleName = "Script.Dev.WebServer";\s*const webServer = require\(moduleName\)/);
+assert.match(buildTool, /webServer\.transpileTSFile\(file, content, projectRoot, undefined, isCancelled\)/);
+assert.match(generated[1].replace(/ -- \d+$/gm, ""), /webServer\.transpileTSFile\(\s*file,\s*content,\s*projectRoot,\s*nil,\s*isCancelled\s*\)/);
+assert.match(webServer, /res\.id == requestId and res\.name == "TranspileTSStarted"/);
+assert.match(webServer, /deadline = App\.runningTime \+ 90/);
+assert.match(webServer, /deadline = App\.runningTime \+ 30/);
+assert.match(webServer, /wait -> done or HttpServer\.wsConnectionCount == 0 or App\.runningTime >= deadline or \(isCancelled and isCancelled!\)/);
+assert.match(webServer, /transpileTSFileWithWebIDE file, content, sourceRoot, files, isCancelled/);
+assert.match(webServer, /transpileTSFileWithCompiler file, content, sourceRoot, files, isCancelled/);
+for (const name of ['TranspileTSProbe','TranspileTS']) {
+	assert.ok(generated[0].includes('res.name == "' + name + '" and res.id == requestId'));
+}
 assert.match(buildTool, /isCancelled\?\.\(\) === true/);
 assert.match(buildTool, /interrupted: true/);
 assert.doesNotMatch(buildTool, /wait\(\(\) => done\);/);

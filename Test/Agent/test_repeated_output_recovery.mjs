@@ -21,6 +21,22 @@ const utils = {Log(level,message){if(level==="Error")console.error(message)}, sa
   onStream?.({choices:[{message:nextResponse}]});
   return {success:true,response:{choices:[{message:nextResponse,finish_reason:'tool_calls'}]}};
  }};
+// Keep the real checkpoint projection. Only token estimation and transport are synthetic.
+const utilsSource = await readFile(join(root,'Assets/Script/Lib/Agent/Utils.ts'),'utf8');
+const memorySource = await readFile(join(root,'Assets/Script/Lib/Agent/Runtime/Memory.ts'),'utf8');
+const projectionSource = ['ensureConversationUserMessage','getLLMFailureKind','isTaskInstruction'].map(name=>{
+ const declaration=(name==='isTaskInstruction'?memorySource:utilsSource).match(new RegExp('export function '+name+'\\([\\s\\S]*?\\n\\}'))?.[0];
+ assert.ok(declaration,name);
+ return declaration;
+}).join('\n');
+const projectionCode = await build({stdin:{contents:projectionSource,loader:'ts'},format:'cjs',write:false});
+const projectionBox={module:{exports:{}},tostring:String,safeJsonDecode:text=>{try{return [JSON.parse(text)]}catch{return []}}};
+vm.runInNewContext(projectionCode.outputFiles[0].text,projectionBox);
+Object.assign(utils,projectionBox.module.exports);
+utils.planAgentDecisionRequest=(messages,options,config)=>({
+ options,messagesTokens:messages.length,structuralOverhead:1,usedTokens:messages.length+1,
+ outputLimit:4096,inputBudget:config.contextWindow-4096,contextWindow:config.contextWindow,
+});
 const registry={buildRoleToolDefinitionsDetailed:()=>"",buildDecisionToolSchema:()=>[],getAllowedToolsForRole:()=>['read_file','execute_command','save_memory','edit_file'],isKnownToolName:()=>true,
  buildCurrentToolAvailabilityGuidance:()=>"",canRunToolInParallel:()=>false,canPreExecuteTool:()=>true};
 const parsing={parseToolCallArguments:(_,s)=>JSON.parse(s),parseDecisionToolCall:(tool,params)=>({success:true,tool,params}),
@@ -33,6 +49,7 @@ const projection = new Proxy({toJson:JSON.stringify,truncateText:x=>x,sanitizeAc
 for (const key of ['sanitizeMessagesForLLMInput','projectMessagesForLLMContext','projectMessagesForCompression','sanitizeSearchResultForHistory','sanitizeListFilesResultForHistory','sanitizeBuildResultForHistory','projectBuildResultForModel']) projection[key]=identity;
 const modules={Dora:{Content:{exist:()=>false,load:()=>'',getFiles:()=>[]},Path:Object.assign((...x)=>x.join('/'),{getExt:()=> 'ts'})},
  'Agent/Runtime/Policy':{getUncoveredConversationMessages:(m,i)=>m.slice(i)},
+ 'Agent/Runtime/Memory':{isTaskInstruction:projectionBox.module.exports.isTaskInstruction},
  'Agent/Utils':utils,'Agent/Tool/Registry':registry,'Agent/Runtime/DecisionParsing':parsing,
  'Agent/Runtime/HistoryProjection':projection,'Agent/Runtime/StepDebugLog':{encodeDebugJSON:JSON.stringify,saveStepLLMDebugInput(){},saveStepLLMDebugOutput(){}},
  'Agent/Runtime/StepBudget':{getRemainingAgentWorkSteps:()=>Infinity,isFinalAgentDecisionTurn:()=>false},
@@ -48,11 +65,11 @@ const bundled = await build({entryPoints:[join(root,'Assets/Script/Lib/Agent/Dor
   return {path:a.path,namespace:'stub'};
  });
  b.onLoad({filter:/.*/,namespace:'stub'},a=>({contents:`module.exports=__modules[${JSON.stringify(a.path)}]??{};`,loader:'js'}));
- b.onLoad({filter:/\/DoraAgent\.ts$/},async a=>({contents:await readFile(a.path,'utf8')+'\nexport {MainDecisionAgent, BatchToolAction, compactAllHistory, finalizeAgentFailure};',loader:'ts'}));
+ b.onLoad({filter:/\/DoraAgent\.ts$/},async a=>({contents:await readFile(a.path,'utf8')+'\nexport {MainDecisionAgent, BatchToolAction, compactAllHistory, finalizeAgentFailure, interceptRepeatedOutput};',loader:'ts'}));
 }}]});
 const box={...globals,__modules:modules,module:{exports:{}},exports:{}};
 vm.runInNewContext(bundled.outputFiles[0].text,box);
-const {MainDecisionAgent,BatchToolAction,compactAllHistory,finalizeAgentFailure}=box.module.exports;
+const {MainDecisionAgent,BatchToolAction,compactAllHistory,finalizeAgentFailure,interceptRepeatedOutput}=box.module.exports;
 const pure = await build({entryPoints:[join(root,'Assets/Script/Lib/Agent/Runtime/RepeatedOutput.ts')],bundle:true,write:false,format:'cjs',platform:'node'});
 const pureBox={module:{exports:{}},exports:{}};vm.runInNewContext(pure.outputFiles[0].text,pureBox);
 const {RepeatedOutputRecovery,decisionOutputKey}=pureBox.module.exports;
@@ -62,7 +79,7 @@ assert.equal(fixture.taskId,670);assert.equal(fixture.responses.length,162);asse
 function shared({failure=false,partial=false,cancel=false,noProgress=false}={}) {
  const events=[],archives=[],writes=[];
  const s={taskId:670,sessionId:261,workingDir:'/replay',userQuery:'Continue the TypeScript game',useChineseResponse:false,
-  role:'main',decisionMode:'tool_calling',workMode:'code',maxSteps:Infinity,agentStepCount:0,step:0,llmMaxTry:5,
+  role:'main',workMode:'code',maxSteps:Infinity,agentStepCount:0,step:0,llmMaxTry:5,
   stopToken:{stopped:false},llmConfig:{model:'replay',contextWindow:128000},llmOptions:{},promptPack:{},disabledAgentTools:[],
   messages:[{role:'user',content:'Continue the TypeScript game'}],history:[],lastConsolidatedIndex:0,workflow:{},
   repeatedOutput:new RepeatedOutputRecovery(),onEvent:e=>events.push(e)};
@@ -98,11 +115,18 @@ assert.equal(t.s.stopToken.stopped,true);assert.match(t.s.stopToken.reason,/reco
 const stopped=finalizeAgentFailure(t.s,'ignored');assert.equal(stopped.success,false);
 assert.ok(t.events.some(e=>e.type==='task_finished' && e.message.includes('Task paused')));
 assert.ok(!requests.at(-1).some(m=>m.role==='tool'), 'post-compaction decision must not include old tool observations');
-// XML complete-response path uses the same gate before repair or execution.
-executed=[];t=shared();t.s.decisionMode='xml';
+// XML is no longer an executable decision mode. Test the real gate for
+// text-only XML as well as structured calls that include the same text.
+executed=[];t=shared();
 const xml={content:'<tool_call><tool>read_file</tool><params><path>Script/render.ts</path></params></tool_call>'};
-await turn(t.s,xml);await turn(t.s,xml);assert.equal(executed.length,1);assert.equal(t.archives.length,1);
-await turn(t.s,xml);assert.equal(t.s.stopToken.stopped,true);assert.equal(executed.length,1);
+assert.equal(await interceptRepeatedOutput(t.s,xml),undefined);
+assert.equal((await interceptRepeatedOutput(t.s,xml)).requestFailed,true);
+assert.equal(t.archives.length,1);assert.equal(executed.length,0);
+await interceptRepeatedOutput(t.s,xml);assert.equal(t.s.stopToken.stopped,true);
+t=shared();
+const mixed={...xml,tool_calls:repeated[0].message.tool_calls};
+await turn(t.s,mixed);await turn(t.s,mixed);assert.equal(executed.length,1);assert.equal(t.archives.length,1);
+await turn(t.s,mixed);assert.equal(t.s.stopToken.stopped,true);assert.equal(executed.length,1);
 // Successful recovery: fresh different call executes in the SAME task.
 executed=[];t=shared({partial:true});await turn(t.s,repeated[0].message);await turn(t.s,repeated[1].message);
 const different={tool_calls:[{id:'new',function:{name:'read_file',arguments:'{"path":"Script/game.ts"}'}}]};
@@ -111,7 +135,7 @@ assert.ok(t.archives.length>=1);assert.ok(t.writes.length>0);
 // Compression failure/cancellation must not execute the blocked call or mark the task successful.
 for(const options of [{failure:true},{noProgress:true},{cancel:true}]){executed=[];t=shared(options);await turn(t.s,repeated[0].message);await turn(t.s,repeated[1].message);assert.equal(executed.length,1);assert.equal(t.s.stopToken.stopped,true);if(options.cancel)assert.equal(t.s.stopToken.reason,'user cancellation');}
 // Manual /compact retains its task-completion behavior.
-t=shared();await compactAllHistory(t.s);assert.ok(t.events.some(e=>e.type==='task_finished'&&e.success));
+t=shared();const compactResult=await compactAllHistory(t.s);assert.equal(compactResult.success,true,compactResult.message);assert.ok(t.events.some(e=>e.type==='task_finished'&&e.success));
 // Full real history: changing IDs alone cannot bypass detection; no fuzzy matches.
 let detector=new RepeatedOutputRecovery(),intercepts=0;
 for (const row of fixture.responses){const action=detector.observe(row.message);if(action==='compact')intercepts++;}

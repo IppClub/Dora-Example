@@ -94,7 +94,11 @@ def main():
     wrapper = 'platform/android/java/gradle/wrapper/gradle-wrapper.properties'
     expected_gradle = re.search(r'gradle-[0-9.]+-bin.zip', (upstream / wrapper).read_text())[0]
     assert expected_gradle in (ROOT / 'Projects/Android/Dora/gradle/wrapper/gradle-wrapper.properties').read_text()
-    assert 'godotEnabled ? ' + compile_sdk in gradle
+    if (ROOT / 'Source/3rdParty/SDL3/include/SDL3/SDL.h').is_file():
+        # SDL3 uses the same Java SDK as Godot even in slim builds.
+        assert re.search(rf'(?m)^\s*compileSdk\s+{compile_sdk}\s*$', gradle)
+    else:
+        assert 'godotEnabled ? ' + compile_sdk in gradle
     for name in ('Tools/Godot/platform_build.lua', 'Projects/xmake/tasks/android.lua',
                  'Projects/xmake/tasks/doctor.lua', '.github/workflows/android.yml', '.github/workflows/release.yml'):
         assert ndk in (ROOT / name).read_text(), name

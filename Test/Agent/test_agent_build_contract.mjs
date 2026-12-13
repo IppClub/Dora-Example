@@ -2,30 +2,37 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {join} from 'node:path';
 import vm from 'node:vm';
+import {createTestWebServer} from './webserver-transpile.mjs';
 const root = process.env.DORA_SSR_ROOT;
 if (!root) throw new Error('Set DORA_SSR_ROOT to the Dora-SSR checkout.');
 const require = createRequire(join(root, 'Tools/dora-dora/package.json'));
 const {build} = require('esbuild');
 async function load(file, globals, stubs) {
  const bundled = await build({entryPoints:[join(root,file)],bundle:true,write:false,format:'cjs',platform:'node',plugins:[{name:'mock',setup(b){
-  b.onResolve({filter:/^(Dora|Agent\/)/},a=>({path:a.path,namespace:'mock'}));
+  b.onResolve({filter:/^(Dora|Agent\/|Script\.Dev\.WebServer$)/},a=>({path:a.path,namespace:'mock'}));
   b.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:stubs[a.path] ?? 'module.exports={};',loader:'js'}));
  }}]});
  const box={module:{exports:{}},exports:{},console,Promise,tostring:String,...globals};
  vm.runInNewContext(bundled.outputFiles[0].text,box);
  return box.module.exports;
 }
-let reply={success:true,luaCode:'return 1'}, saves=[], saved=true, listener, connected=1;
+let reply={success:true,luaCode:'return 1'}, saves=[], saved=true, connected=1;
 let files=['main.ts'];
 // Exercise the WebSocket path; native desktop builds delegate to WebServer.
 const app={platform:'Linux',runningTime:0};
 const path=Object.assign((...p)=>p.join('/'),{getExt:p=>p.split('.').pop(),getName:p=>p.replace(/\.[^.]*$/,''),replaceExt:(p,e)=>p.replace(/\.[^.]*$/,'.'+e)});
 const content={load:()=> 'export const n=1;',save:(p,s)=>{saves.push([p,s]);return saved},exist:()=>true,isdir:p=>p.endsWith('/dir'),isAbsolutePath:p=>p.startsWith('/')};
-const dora={App:app,Content:content,Path:path,HttpServer:{get wsConnectionCount(){return connected}},Node:()=>({gslot:(_,cb)=>{listener=cb},removeFromParent(){}}),once:fn=>fn,Director:{systemScheduler:{schedule:fn=>fn()}},wait:fn=>{for(let i=0;i<40&&!fn();i++)app.runningTime++},emit:(_,__,text)=>{const r=JSON.parse(text);listener({type:'Receive',msg:JSON.stringify(r.name==='TranspileTSProbe'?{...r,success:true}:{...r,...reply})})}};
+const dora={App:app,Content:content,Path:path,once:fn=>fn,Director:{systemScheduler:{schedule:fn=>fn()}}};
+const webServer=createTestWebServer(root,()=>({connected,reply,saved}),content.save);
+const serverRequire=name=>{assert.equal(name,'Script.Dev.WebServer');return webServer;};
 let enclosingGodot, enclosingGodotResult={success:true,file:'/project/project.godot'};
-const tools=await load('Assets/Script/Lib/Agent/Tool/Build.ts',{__dora:dora,__files:()=>files,__getGodotRoot:()=>enclosingGodot,__buildGodot:async()=>enclosingGodotResult},{Dora:'module.exports=__dora;', 'Agent/Utils':'module.exports={Log(){},safeJsonEncode:o=>[JSON.stringify(o)],safeJsonDecode:s=>[JSON.parse(s)]};','Agent/Tool/GodotBuild':'module.exports={findGodotProject:__getGodotRoot,buildGodotProject:__buildGodot};','Agent/Tool/WebIDESync':'module.exports={sendWebIDEFileUpdate:()=>true};','Agent/Tool/Workspace':'module.exports={resolveWorkspaceSearchPath:(w,p)=>w+"/"+p,toWorkspaceRelativePath:(w,p)=>p.startsWith(w+"/")?p.slice(w.length+1):p,listFiles:()=>({success:true,files:__files()}),codeExtensions:[".ts"]};'});
+const tools=await load('Assets/Script/Lib/Agent/Tool/Build.ts',{__dora:dora,__webServer:webServer,require:serverRequire,__files:()=>files,__getGodotRoot:()=>enclosingGodot,__buildGodot:async()=>enclosingGodotResult},{Dora:'module.exports=__dora;', 'Script.Dev.WebServer':'module.exports=__webServer;', 'Agent/Tool/BuildPlan':'module.exports={planDirectoryBuild:()=>[{files:__files()}]};', 'Agent/Utils':'module.exports={Log(){},safeJsonEncode:o=>[JSON.stringify(o)],safeJsonDecode:s=>[JSON.parse(s)]};','Agent/Tool/GodotBuild':'module.exports={findGodotProject:__getGodotRoot,buildGodotProject:__buildGodot};','Agent/Tool/WebIDESync':'module.exports={sendWebIDEFileUpdate:()=>true};','Agent/Tool/Workspace':'module.exports={resolveWorkspaceSearchPath:(w,p)=>w+"/"+p,toWorkspaceRelativePath:(w,p)=>p.startsWith(w+"/")?p.slice(w.length+1):p,listFiles:()=>({success:true,files:__files()}),codeExtensions:[".ts"]};'});
 const buildFile=()=>tools.build({workDir:'/project',path:'main.ts'});
-let r=await buildFile();assert.equal(r.success,true);assert.equal(r.passed,1);assert.equal(saves.length,1);
+let r=await buildFile();assert.equal(r.success,true);assert.equal(r.passed,1);assert.deepEqual(saves,[['/project/main.lua','return 1']]);
+for(const failureKind of ['timeout','started-timeout']){
+ reply={success:false,failureKind};saves=[];r=await buildFile();
+ assert.equal(r.success,false);assert.equal(r.failureKind,'tool');assert.match(r.message,/timed out/);assert.equal(saves.length,0);
+}
 for (const luaCode of [undefined,'','   ']) {reply={success:true,luaCode};saves=[];r=await buildFile();assert.equal(r.success,false);assert.match(r.messages[0].message,/no Lua/);assert.equal(saves.length,0);}
 reply={success:false,message:'error TS2322: wrong type'};r=await buildFile();assert.equal(r.success,false);assert.match(r.messages[0].message,/TS2322/);
 reply={success:false,failureKind:'tool',message:'compiler service exception'};r=await buildFile();assert.equal(r.failureKind,'tool');assert.equal(r.message,'compiler service exception');
@@ -34,14 +41,14 @@ r=await tools.build({workDir:'/project',path:'types.d.ts'});assert.equal(r.succe
 files=[];r=await tools.build({workDir:'/project',path:'dir'});assert.equal(r.success,false);
 connected=0;r=await buildFile();assert.equal(r.success,false);assert.equal(r.failureKind,'tool');
 assert.match(r.message,/not connected/);
-const {projectBuildResultForModel,projectMessagesForLLMContext}=await load('Assets/Script/Lib/Agent/Runtime/HistoryProjection.ts',{math:Math},{'Agent/Utils':'module.exports={safeJsonEncode:o=>[JSON.stringify(o)],safeJsonDecode:s=>[JSON.parse(s)]};','Agent/Config/Defaults':'module.exports={AGENT_LIMITS:{llmHistoryBuildMaxMessages:20,llmHistoryToolResultMaxChars:20000}};'});
-assert.deepEqual(JSON.parse(JSON.stringify(projectBuildResultForModel(r))),{message:'Build tool call failed: Web IDE not connected'});
+const {projectBuildResultForModel,projectMessagesForLLMContext}=await load('Assets/Script/Lib/Agent/Runtime/HistoryProjection.ts',{math:Math},{'Agent/Utils':'module.exports={safeJsonEncode:o=>[JSON.stringify(o)],safeStableJsonEncode:o=>[JSON.stringify(o,(_,v)=>v && typeof v==="object" && !Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v)],safeJsonDecode:s=>[JSON.parse(s)]};','Agent/Config/Defaults':'module.exports={AGENT_LIMITS:{llmHistoryBuildMaxMessages:20,llmHistoryToolResultMaxChars:20000}};'});
+assert.deepEqual(JSON.parse(JSON.stringify(projectBuildResultForModel(r))),{message:'Build tool call failed: Web IDE compiler not connected'});
 const diagnostic={success:false,results:[{success:false,messages:[{success:false,file:'main.ts',message:'TS2322'}]}]};
 assert.deepEqual(JSON.parse(JSON.stringify(projectBuildResultForModel(diagnostic))),diagnostic);
 assert.equal(projectBuildResultForModel(diagnostic),diagnostic);
 assert.deepEqual(JSON.parse(JSON.stringify(projectBuildResultForModel({success:false,code:'TOOL_EXECUTION_FAILED',message:'bridge crashed'}))),{message:'Build tool call failed: bridge crashed'});
 const actualContext=projectMessagesForLLMContext([{role:'tool',name:'build',content:JSON.stringify(r)}]);
-assert.deepEqual(JSON.parse(actualContext[0].content),{message:'Build tool call failed: Web IDE not connected'});
+assert.deepEqual(JSON.parse(actualContext[0].content),{message:'Build tool call failed: Web IDE compiler not connected'});
 assert.equal(r.success,false);assert.equal(r.failureKind,'tool');
 const legacyContext=projectMessagesForLLMContext([{role:'tool',name:'build',content:JSON.stringify({success:false,code:'TOOL_EXECUTION_FAILED',message:'old bridge error'})}]);
 assert.deepEqual(JSON.parse(legacyContext[0].content),{message:'Build tool call failed: old bridge error'});
@@ -49,7 +56,11 @@ const {executeAgentToolDefinition}=await load('Assets/Script/Lib/Agent/Tool/Exec
 const context={cancellation:{isCancelled:()=>false,reason:()=>undefined}};
 const definition={name:'build',inputSchema:()=>({}),outputSchema:{},handler:async()=>({output:{success:false,message:'compiler diagnostic'}})};
 let executed=await executeAgentToolDefinition(definition,{},context,{});
-assert.equal(executed.execution.status,'DONE');assert.equal(executed.output.success,false);
+assert.equal(executed.execution.status,'FAILED');
+assert.deepEqual(executed.output,{success:false,message:'compiler diagnostic'});
+definition.handler=async()=>({output:{success:true}});
+executed=await executeAgentToolDefinition(definition,{},context,{});
+assert.equal(executed.execution.status,'DONE');assert.equal(executed.output.success,true);
 definition.handler=async()=>{throw new Error('bridge exception')};
 executed=await executeAgentToolDefinition(definition,{},context,{});
 assert.equal(executed.execution.status,'FAILED');assert.equal(executed.output.code,'TOOL_EXECUTION_FAILED');
@@ -115,7 +126,7 @@ let settings='config_version=5',sidecars=[],buildChecks=[],deferNative=false,fin
 const nativeBuildLogs=[];
 let compiledResult={success:true,info:[]};
 const godot=await load('Assets/Script/Lib/Agent/Tool/GodotBuild.ts',{
- __buildDora:{Path:nativePath,Log:(level,message)=>nativeBuildLogs.push({level,message}),Content:{isdir:path=>path==='/project',exist:path=>path==='/project/project.godot',load:file=>file.endsWith('project.godot')?settings:'source',glob:(_,globs)=>{if(globs[0]==='**/*.gdextension')return sidecars;assert.ok(globs.includes('**/*.gdshader'));assert.ok(globs.includes('**/*.gdshaderinc'));return ['main.gd','main.tscn','effect.gdshader','common.gdshaderinc'];}}},
+ __buildDora:{Path:nativePath,Log:(level,message)=>nativeBuildLogs.push({level,message}),Content:{isdir:path=>path==='/project',exist:path=>path==='/project/project.godot',load:file=>file.endsWith('project.godot')?settings:'source',glob:(_,globs)=>{if(globs[0]==='**/*.gdextension')return sidecars;assert.ok(globs.includes('!**/addons/**'));assert.ok(globs.includes('**/*.gdshader'));assert.ok(globs.includes('**/*.gdshaderinc'));return ['main.gd','main.tscn','effect.gdshader','common.gdshaderinc'];}}},
  string:{match:text=>[text.match(/config_version\s*=\s*(\d+)/)?.[1]]},
  __checkNative:(project,file,content)=>{buildChecks.push(file);return deferNative?new Promise(resolve=>finishNative=resolve):Promise.resolve(compiledResult)},
 },{Dora:'module.exports=__buildDora;','Agent/Tool/GodotCheck':'module.exports={checkGodotFile:__checkNative};'});
@@ -134,7 +145,15 @@ for(const project of ['/project/','/project/.']){
 compiledResult={success:false,info:[['syntax','/project/main.gd',2,1,'Parse Error']]};let nativeBuild=await godot.buildGodotProject('/project');assert.match(nativeBuild.message,/res:\/\/main.gd:2:1/);
 compiledResult={success:false,info:[['tool','/project/main.gd',1,0,'compiler bridge missing']]};assert.equal((await godot.buildGodotProject('/project')).failureKind,'tool');
 assert.equal((await godot.buildGodotProject('/project',()=>true)).interrupted,true);
-for(const text of ['config_version=4','config_version=5\nconfig/features=PackedStringArray("C#")']){settings=text;assert.equal((await godot.buildGodotProject('/project')).success,false)}
+// Legacy projects are intentionally skipped, never counted as successful builds.
+settings='config_version=4';buildChecks=[];
+const legacyBuild=await godot.buildGodotProject('/project');
+assert.equal(legacyBuild.success,true);
+assert.match(legacyBuild.message,/Skipped non-Godot-4 project \(config_version=4\)/);
+assert.equal(legacyBuild.messages.length,0);assert.deepEqual(buildChecks,[]);
+settings='config_version=5\nconfig/features=PackedStringArray("C#")';
+const csharpBuild=await godot.buildGodotProject('/project');
+assert.equal(csharpBuild.success,false);assert.match(csharpBuild.message,/C#\/Mono/);assert.deepEqual(buildChecks,[]);
 settings='config_version=5';sidecars=['native.gdextension'];assert.equal((await godot.buildGodotProject('/project')).success,false);sidecars=[];
 compiledResult={success:true,info:[]};deferNative=true;const concurrent=godot.buildGodotProject('/project');assert.match((await godot.buildGodotProject('/project')).message,/already running/);deferNative=false;finishNative(compiledResult);assert.equal((await concurrent).success,true);
 assert.equal((await godot.buildGodotProject('/project')).success,true);
@@ -155,6 +174,7 @@ enclosingGodotResult=nativeSuccess;saves=[];const completeBuild=await buildFile(
 assert.equal(completeBuild.total,6);assert.equal(completeBuild.passed,6);assert.equal(completeBuild.failed,0);assert.equal(completeBuild.messages.length,6);assert.deepEqual(Array.from(completeBuild.messages,item=>item.file),['project.godot','main.gd','main.tscn','effect.gdshader','common.gdshaderinc','main.ts']);
 let handlerBuildResult=completeBuild;
 const handlerModule=await load('Assets/Script/Lib/Agent/Tool/Handlers.ts',{__completeBuild:()=>handlerBuildResult},{'Agent/Tools':'module.exports={build:async()=>__completeBuild()};'});
+const {getAuthoredCompletionBlocker}=await load('Assets/Script/Lib/Agent/Runtime/CompletionPolicy.ts',{},{});
 const handlerContext={workingDir:'/project',cancellation:{isCancelled:()=>false},workflow:{}};
 const handlerResult=await handlerModule.AGENT_TOOL_HANDLERS.build(handlerContext,{paths:['.']});
 const modelContext=projectMessagesForLLMContext([{role:'tool',name:'build',content:JSON.stringify(handlerResult.output)}]);
@@ -169,6 +189,7 @@ const buildUIItems=vm.runInNewContext(extractJS)({result:handlerResult.output});
 enclosingGodotResult={success:false,file:'/project/main.gd',message:'Parse Error',messages:[{success:true,file:'/project/project.godot',message:'Godot validation passed'},{success:false,file:'/project/main.gd',message:'Parse Error'}]};
 saves=[];const partialBuild=await buildFile();assert.equal(partialBuild.success,false);assert.equal(partialBuild.passed,1);assert.equal(partialBuild.failed,1);assert.equal(saves.length,0);
 handlerBuildResult=partialBuild;const failedHandlerResult=await handlerModule.AGENT_TOOL_HANDLERS.build(handlerContext,{paths:['.']});assert.equal(failedHandlerResult.output.success,false);assert.equal(handlerContext.workflow.buildRepairPending,true);
+assert.match(getAuthoredCompletionBlocker(handlerContext.workflow),/repair the reported authored-file diagnostics/);
 const failedModel=JSON.parse(projectMessagesForLLMContext([{role:'tool',name:'build',content:JSON.stringify(failedHandlerResult.output)}])[0].content);assert.equal(failedModel.results[0].passed,1);assert.equal(failedModel.results[0].failed,1);assert.equal(failedModel.results[0].messages.length,2);
 console.log('PASS: per-file Godot success logs bypass Agent debug filtering; file details/counts reach the real Agent handler, model history and build-results UI; partial failures retain earlier successes and block wrapper compilation.');
 
@@ -183,7 +204,10 @@ console.log('PASS: shader/include success and nested diagnostic details survive 
 // build result, rather than throw away its messages as a step exception.
 handlerBuildResult={success:false,failureKind:'tool',message:'compiler bridge missing',total:2,passed:1,failed:1,messages:[{success:true,file:'project.godot',message:'Godot validation passed'},{success:false,file:'main.gd',failureKind:'tool',message:'compiler bridge missing'}]};
 const bridgeFailure=await handlerModule.AGENT_TOOL_HANDLERS.build(handlerContext,{paths:['.']});
-assert.equal(bridgeFailure.output.success,false);assert.equal(handlerContext.workflow.lastBuildSucceeded,false);assert.equal(handlerContext.workflow.buildRepairPending,true);
+assert.equal(bridgeFailure.output.success,false);assert.equal(handlerContext.workflow.lastBuildSucceeded,false);
+// A bridge outage blocks completion but does not request edits to valid source.
+assert.equal(handlerContext.workflow.buildRepairPending,false);
+assert.match(getAuthoredCompletionBlocker(handlerContext.workflow),/retry without editing source/);
 const bridgeModel=JSON.parse(projectMessagesForLLMContext([{role:'tool',name:'build',content:JSON.stringify(bridgeFailure.output)}])[0].content);
 assert.equal(bridgeModel.results[0].messages.length,2);assert.equal(bridgeModel.results[0].failed,1);
 assert.ok(vm.runInNewContext(extractJS)({result:bridgeFailure.output}).some(item=>item.file==='main.gd'&&!item.success&&item.message==='compiler bridge missing'));

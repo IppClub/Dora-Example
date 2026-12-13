@@ -38,8 +38,19 @@ D.thread(function()
 			local model = assert(find(host, "remix-model-config"))
 			local back = assert(find(host, "remix-back"))
 			local title = assert(find(host, "remix-title")).parent
-			assert(math.abs(back.x - model.x - model.width - 12) < 0.01, "Uneven right header gap")
-			assert(math.abs(model.x - title.x - title.width - 12) < 0.01, "Uneven left header gap")
+			local edit = assert(find(host, "remix-title-edit"))
+			local play = assert(find(host, "remix-play"))
+			local safe = D.App.safeArea
+			assert(back.x==safe.left+12 and play.x+play.width==safe.right-22, "Header escaped safe margins")
+			assert(back.y==title.y and play.y==title.y+8, "Misaligned header")
+			assert(title.x-back.x-back.width==8 and play.x-title.x-title.width==40, "Header gaps changed")
+			assert(edit.x>=title.x and play.x-edit.x-edit.width>=6, "Title edit overlaps Play")
+			-- The model selector moved into the composer between modes and actions.
+			local plan = assert(find(host, "remix-mode-plan"))
+			local action = find(host, "remix-voice") or assert(find(host, "remix-stop"))
+			assert(model.x-plan.x-plan.width==8 and action.x-model.x-model.width>=8, "Model selector overlaps controls")
+			assert(model.y+model.height/2==plan.y+plan.height/2 and model.y+model.height/2==action.y+action.height/2, "Uneven toolbar")
+			assert(model.y+model.height<title.y, "Selector overlaps header")
 		end
 		checkSpacing()
 		find(host, "remix-back"):emit("Tapped")

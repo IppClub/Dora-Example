@@ -2,6 +2,7 @@
 // moving the desktop cursor or injecting keys into the running application.
 #include "SDL.h"
 #if SDL_MAJOR_VERSION >= 3
+#include "Event/Event.h"
 #include "Input/Controller.h"
 #include "Input/Keyboard.h"
 #include "Input/TouchDispather.h"
@@ -84,6 +85,26 @@ void testGestures() {
 		frame();
 		check(top->events.size() == (window ? 2u : 3u), "trackpad and emulated mouse contacts confused");
 	}
+	// Removing a third finger must immediately restore the two-finger
+	// baseline. Late motion after cancellation must not revive it.
+	top->events.clear();
+	send(SDL_EVENT_FINGER_DOWN, 1, .25f, .5f, 9);
+	send(SDL_EVENT_FINGER_DOWN, 2, .75f, .5f, 9);
+	send(SDL_EVENT_FINGER_DOWN, 3, .5f, .5f, 9);
+	send(SDL_EVENT_FINGER_MOTION, 3, .5f, .875f, 9);
+	send(SDL_EVENT_FINGER_CANCELED, 3, .5f, .875f, 9);
+	send(SDL_EVENT_FINGER_MOTION, 3, .5f, .75f, 9);
+	send(SDL_EVENT_FINGER_MOTION, 2, 1, .5f, 9);
+	send(SDL_EVENT_FINGER_UP, 1, .25f, .5f, 9);
+	send(SDL_EVENT_FINGER_MOTION, 2, .75f, .5f, 9);
+	frame();
+	check(top->events.size() == 2, "stale gesture after finger count changed");
+	const auto& three = top->events[0];
+	check(three.numFingers == 3 && three.center.x == .5f && three.center.y == .375f
+		&& three.deltaAngle == 0 && std::isfinite(three.deltaDist), "invalid rotation from a zero radius");
+	const auto& two = top->events[1];
+	check(two.numFingers == 2 && two.center.x == .625f && two.center.y == .5f
+		&& two.deltaDist == .125f && two.deltaAngle == 0, "canceled finger shifted the gesture baseline");
 }
 
 void testKeys() {
@@ -110,6 +131,64 @@ void testKeys() {
 	press(SDL_SCANCODE_LGUI, SDLK_LMETA, "LGui"_slice);
 	press(SDL_SCANCODE_F9, SDLK_F9, "F9"_slice);
 	press(SDL_SCANCODE_A, SDLK_A, "A"_slice);
+	// Focus changes can leave a repeat as the first observed key event.
+	SDL_Event e{};
+	e.key.type = SDL_EVENT_KEY_DOWN;
+	e.key.scancode = SDL_SCANCODE_F9;
+	e.key.key = SDLK_F9;
+	e.key.down = e.key.repeat = true;
+	keyboard.handleEvent(e);
+	keyboard.clearChanges();
+	check(!keyboard.isKeyDown("F9"_slice) && keyboard.isKeyPressed("F9"_slice), "repeat left a stuck down edge");
+}
+
+void testDelete() {
+	LocalKeyboard keyboard;
+	check(keyboard.init(), "keyboard initialization failed");
+	std::vector<std::string> events;
+	keyboard.handler = [&](Event* e) { events.push_back(e->getName().toString()); };
+	SDL_Event event{};
+	event.key.scancode = SDL_SCANCODE_DELETE;
+	event.key.key = SDLK_DELETE;
+	event.key.type = SDL_EVENT_KEY_DOWN;
+	event.key.down = true;
+	keyboard.handleEvent(event);
+	event.key.repeat = true;
+	keyboard.handleEvent(event);
+	event.key.type = SDL_EVENT_KEY_UP;
+	event.key.repeat = false;
+	event.key.down = false;
+	keyboard.handleEvent(event);
+	check(events == std::vector<std::string>{"KeyDown", "KeyPressed", "KeyRepeat", "KeyPressed", "KeyUp"},
+		"Delete dispatched twice through its scancode and keycode");
+}
+
+void testKeypad() {
+	LocalKeyboard keyboard;
+	check(keyboard.init(), "keyboard initialization failed");
+	auto send = [&](SDL_Scancode scan, SDL_Keycode key, bool down) {
+		SDL_Event event{};
+		event.key.scancode = scan;
+		event.key.key = key;
+		event.key.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+		event.key.down = down;
+		keyboard.handleEvent(event);
+	};
+	send(SDL_SCANCODE_KP_1, SDLK_KP_1, true);
+	check(keyboard.isKeyDown("1"_slice), "keypad digit missing from keyboard polling");
+	keyboard.clearChanges();
+	send(SDL_SCANCODE_1, SDLK_1, true);
+	check(keyboard.isKeyPressed("1"_slice) && !keyboard.isKeyDown("1"_slice), "overlapping digit press created a second edge");
+	keyboard.clearChanges();
+	send(SDL_SCANCODE_KP_1, SDLK_KP_1, false);
+	check(keyboard.isKeyPressed("1"_slice) && !keyboard.isKeyUp("1"_slice), "keypad release cleared a held digit");
+	keyboard.clearChanges();
+	send(SDL_SCANCODE_1, SDLK_1, false);
+	check(keyboard.isKeyUp("1"_slice), "missing final digit release");
+	send(SDL_SCANCODE_KP_ENTER, SDLK_KP_ENTER, true);
+	check(keyboard.isKeyDown("Return"_slice), "keypad Enter missing from keyboard polling");
+	keyboard.clearStates();
+	check(!keyboard.isKeyPressed("Return"_slice), "keypad Enter stayed pressed on focus loss");
 }
 
 void testMappings() {
@@ -128,6 +207,8 @@ void testMappings() {
 DORA_TEST_ENTRY(SDL3InputCpp) {
 	SDL3InputTests::testGestures();
 	SDL3InputTests::testKeys();
+	SDL3InputTests::testDelete();
+	SDL3InputTests::testKeypad();
 	SDL3InputTests::testMappings();
 	return true;
 }

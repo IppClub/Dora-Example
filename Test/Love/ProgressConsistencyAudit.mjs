@@ -89,17 +89,33 @@ for (const [name, counts] of modules) {
 	requireCounts(moduleRow, counts, `love.${name} support matrix row`);
 }
 
+// P3-29, P5-35 and P5-36 were signed off before the Box2D switch.
+// The restored World getter and setter must exist in all four surfaces.
+const contactFilterMethods = ["getContactFilter", "setContactFilter"];
+const box2dDelta = contactFilterMethods.length * 4;
+for (const language of ["en", "zh-Hans"]) {
+	for (const extension of ["ts", "tl"]) {
+		const file = path.join(doraSSRRoot, "Assets/Script/Lib/Dora", language, `love.d.${extension}`);
+		const source = readFileSync(file, "utf8");
+		const world = extension === "ts"
+			? source.match(/interface World extends Object\s*\{([\s\S]*?)\n\s*\}/)?.[1]
+			: source.match(/local record World\s*\n([\s\S]*?)\nend/)?.[1];
+		for (const method of contactFilterMethods)
+			requireText(world ?? "", method + (extension === "ts" ? "(" : ": function"), file);
+	}
+}
+const historicalDeclarations = declarationMethods - box2dDelta;
 const p329 = row("P3-29");
 requireText(p329, `${graphicsMethods}`, "P3-29 Graphics wrapper audit");
 requireText(p329, `${coreMethods}`, "P3-29 core wrapper audit");
-requireText(p329, `${declarationMethods}`, "P3-29 declaration audit");
+requireText(p329, `${historicalDeclarations}`, "P3-29 declaration audit");
 
 const p536 = row("P5-36");
 requireText(p536, `${graphicsMethods}`, "P5-36 Graphics wrapper audit");
-requireText(p536, `${declarationMethods}`, "P5-36 declaration audit");
+requireText(p536, `${historicalDeclarations}`, "P5-36 declaration audit");
 const p535 = row("P5-35");
 requireText(p535, `${graphicsMethods}`, "P5-35 Graphics wrapper audit");
-requireText(p535, `${declarationMethods}`, "P5-35 declaration audit");
+requireText(p535, `${historicalDeclarations}`, "P5-35 declaration audit");
 
 const audio = modules.get("audio");
 requireText(row("P4-19"),
@@ -149,8 +165,10 @@ requireText(p624, "双 LoveNode", "P6-24 Windows multi-runtime evidence");
 requireText(p624, "剪贴板/供电/URL policy", "P6-24 Windows system evidence");
 
 const p513 = row("P5-13");
-requireText(p513, "Windows Direct3D", "P5-13 Windows renderer evidence");
-requireText(p513, "11 Joint", "P5-13 Windows full Joint evidence");
+for (const marker of ["Box2D 2.3.2", "modules/physics/box2d", "十一类 Joint", "双 LoveNode meter 隔离"])
+	requireText(p513, marker, "P5-13 Box2D runtime evidence");
+requireText(row("`love.physics`"), "contactFilter", "Box2D contact filter support");
+requireText(p624, "Direct3D", "P6-24 Windows renderer evidence");
 const p517 = row("P5-17");
 requireText(p517, "Windows 交互桌面", "P5-17 Windows system evidence");
 requireText(p517, "剪贴板保存→写入→读回→恢复", "P5-17 Windows clipboard evidence");

@@ -6,29 +6,42 @@ import path from 'node:path';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 
-const scriptDir = path.dirname(fileURLToPath(process.env.DORA_IDE_SCRIPT_URL));
-const root = path.resolve(scriptDir, '../../..');
+const root = process.env.DORA_IDE_SCRIPT_URL
+	? path.resolve(path.dirname(fileURLToPath(process.env.DORA_IDE_SCRIPT_URL)), '../../..')
+	: path.resolve(process.env.DORA_ENGINE_ROOT ?? '.');
 const host = process.platform === 'darwin' ? 'macosx' : process.platform === 'win32' ? 'windows' : 'linux';
-const arch = process.platform === 'win32' ? 'x86' : process.arch === 'arm64' ? 'arm64' : 'x86_64';
+const arch = process.platform === 'win32' ? 'x64' : process.arch === 'arm64' ? 'arm64' : 'x86_64';
 const binary = process.env.DORA_TEST_BIN ?? path.join(root, 'build', host, arch, 'debug',
   process.platform === 'darwin' ? 'Dora.app/Contents/MacOS/Dora' : process.platform === 'win32' ? 'Dora.exe' : 'Dora');
 const asset = path.join(root, 'Assets');
 
-let lastPreviewBody;
-let lastCommandBody;
+const requests = [];
+const statusResult = {success: true, generation: 1, busy: false, automatic: true, pending: false};
+const reloadResult = {success: true, generation: 2, busy: false};
+const files = ['.agent/vision/1-1.png', '.agent/vision/1-2.png'];
+const previewResult = {
+	success: true, requestId: 'preview-1', queueWaitSeconds: 0, files,
+	frames: files.map((file, i) => ({path: file, width: 800, height: 600, elapsedSeconds: [0.5, 2][i]})),
+};
 const server = createServer((req, res) => {
 	const chunks = [];
 	req.on('data', chunk => chunks.push(chunk));
 	req.on('end', () => {
-		const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
+		const raw = Buffer.concat(chunks).toString('utf8');
+		let body;
+		try {
+			body = JSON.parse(raw);
+		} catch {
+			res.writeHead(400).end();
+			return;
+		}
+		requests.push({method: req.method, url: req.url, body, type: req.headers['content-type'], site: req.headers['sec-fetch-site']});
 		res.setHeader('content-type', 'application/json');
-		if (req.url === '/status') res.end(JSON.stringify({success: true, version: 'test', platform: 'Test'}));
+		if (req.url === '/agent/runtime/status') res.end(JSON.stringify(statusResult));
+		else if (req.url === '/agent/runtime/reload') res.end(JSON.stringify(reloadResult));
 		else if (req.url === '/log') res.end(JSON.stringify({success: true, log: `last ${body.count} lines`}));
-		else if (req.url === '/agent/preview') {
-			lastPreviewBody = body;
-			res.end(JSON.stringify({success: true, requestId: 'preview-1', files: ['.agent/vision/1-1.png'], frames: []}));
-		} else if (req.url === '/agent/command') {
-			lastCommandBody = body;
+		else if (req.url === '/agent/preview') res.end(JSON.stringify(previewResult));
+		else if (req.url === '/agent/command') {
 			res.end(JSON.stringify({success: true, mode: body.mode, output: 'command ok'}));
 		} else {
 			res.statusCode = 404;
@@ -36,13 +49,19 @@ const server = createServer((req, res) => {
 		}
 	});
 });
-await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-const {port} = server.address();
 const temp = await mkdtemp(path.join(tmpdir(), 'dora-cli-agent-'));
 
 function run(args) {
 	return new Promise((resolve, reject) => {
-		const child = spawn(binary, ['--asset', asset, 'cli', ...args], {cwd: root});
+		const child = spawn(binary, ['--asset', asset, 'cli', ...args], {
+			cwd: root,
+			env: {
+				...process.env,
+				DORA_CLI_SCRIPT: fileURLToPath(new URL('../support/cli_loopback.lua', import.meta.url)),
+				DORA_TEST_CLI_PATH: path.join(asset, 'Script', 'Dev', 'cli.lua'),
+				DORA_TEST_CLI_PORT: String(server.address().port),
+			},
+		});
 		let stdout = '';
 		let stderr = '';
 		child.stdout.on('data', chunk => { stdout += chunk; });
@@ -53,46 +72,62 @@ function run(args) {
 }
 
 try {
+	await new Promise((resolve, reject) => {
+		server.once('error', reject);
+		server.listen(0, '127.0.0.1', resolve);
+	});
+	assert.notEqual(server.address().port, 8866);
 	const commandHelp = await run(['agent', 'command', '--help']);
 	assert.equal(commandHelp.code, 0, commandHelp.stderr);
 	assert.match(commandHelp.stdout, /--input request\.json/);
 	assert.match(commandHelp.stdout, /"mode":"lua"/);
 
-	const status = await run(['agent', 'status', '--port', String(port)]);
-	assert.equal(status.code, 0, status.stderr);
-	assert.deepEqual(JSON.parse(status.stdout), {success: true, version: 'test', platform: 'Test'});
+	const legacyPort = await run(['agent', 'status', '--port', String(server.address().port)]);
+	assert.equal(legacyPort.code, 1);
+	assert.deepEqual(JSON.parse(legacyPort.stdout), {success: false, code: 'CLI_ERROR', message: 'Unexpected argument: --port'});
 
-	const preview = await run(['agent', 'preview', '-p', root, '--entry', 'init.ts', '--capture-at', '0.5,2', '--queue-timeout', '17', '--port', String(port)]);
-	assert.equal(preview.code, 0, preview.stderr);
-	assert.equal(JSON.parse(preview.stdout).requestId, 'preview-1');
-	assert.equal(lastPreviewBody.projectRoot, root);
-	assert.equal(lastPreviewBody.entry, 'init.ts');
-	assert.deepEqual(lastPreviewBody.captureAtSeconds, [0.5, 2]);
-	assert.equal(lastPreviewBody.queueTimeoutSeconds, 17);
+	const status = await run(['agent', 'status']);
+	assert.equal(status.code, 0, status.stderr || status.stdout);
+	assert.deepEqual(JSON.parse(status.stdout), statusResult);
+
+	const reload = await run(['agent', 'reload']);
+	assert.equal(reload.code, 0, reload.stderr || reload.stdout);
+	assert.deepEqual(JSON.parse(reload.stdout), reloadResult);
+
+	const preview = await run(['agent', 'preview', '-p', root, '--entry', 'init.ts', '--capture-at', '0.5,2', '--queue-timeout', '17']);
+	assert.equal(preview.code, 0, preview.stderr || preview.stdout);
+	assert.deepEqual(JSON.parse(preview.stdout), previewResult);
 
 	const commandInput = path.join(temp, 'command.json');
-	await writeFile(commandInput, JSON.stringify({mode: 'lua', code: 'print(App.platform)', timeoutSeconds: 5}));
-	const command = await run(['agent', 'command', '-p', root, '--input', commandInput, '--port', String(port)]);
-	assert.equal(command.code, 0, command.stderr);
-	assert.equal(JSON.parse(command.stdout).output, 'command ok');
-	assert.equal(lastCommandBody.projectRoot, root);
-	assert.equal(lastCommandBody.mode, 'lua');
-	assert.equal(lastCommandBody.code, 'print(App.platform)');
-	assert.equal(lastCommandBody.timeoutSeconds, 5);
+	const input = {mode: 'lua', code: 'print(App.platform)', timeoutSeconds: 5};
+	await writeFile(commandInput, JSON.stringify(input));
+	const command = await run(['agent', 'command', '-p', root, '--input', commandInput]);
+	assert.equal(command.code, 0, command.stderr || command.stdout);
+	assert.deepEqual(JSON.parse(command.stdout), {success: true, mode: 'lua', output: 'command ok'});
 
-	const missingCommandInput = await run(['agent', 'command', '-p', root, '--port', String(port)]);
+	const missingCommandInput = await run(['agent', 'command', '-p', root]);
 	assert.equal(missingCommandInput.code, 1);
 	assert.equal(JSON.parse(missingCommandInput.stdout).code, 'MISSING_COMMAND_INPUT');
 
-	const log = await run(['agent', 'log', '-n', '7', '--port', String(port)]);
-	assert.equal(log.code, 0, log.stderr);
-	assert.equal(JSON.parse(log.stdout).log, 'last 7 lines');
+	const log = await run(['agent', 'log', '-n', '7']);
+	assert.equal(log.code, 0, log.stderr || log.stdout);
+	assert.deepEqual(JSON.parse(log.stdout), {success: true, log: 'last 7 lines'});
 
-	const unknown = await run(['agent', 'unknown', '--port', String(port)]);
+	const unknown = await run(['agent', 'unknown']);
 	assert.equal(unknown.code, 1);
 	assert.equal(JSON.parse(unknown.stdout).code, 'UNKNOWN_AGENT_COMMAND');
+
+	// CLI.absolute emits native filesystem paths, including Windows backslashes.
+	const post = (url, body) => ({method: 'POST', url, body, type: 'application/json', site: 'same-origin'});
+	assert.deepEqual(requests, [
+		post('/agent/runtime/status', {}),
+		post('/agent/runtime/reload', {}),
+		post('/agent/preview', {projectRoot: root, entry: 'init.ts', captureAtSeconds: [0.5, 2], queueTimeoutSeconds: 17}),
+		post('/agent/command', {projectRoot: root, ...input}),
+		post('/log', {count: 7}),
+	]);
 } finally {
-	await new Promise(resolve => server.close(resolve));
+	if (server.listening) await new Promise(resolve => server.close(resolve));
 	await rm(temp, {recursive: true, force: true});
 }
 

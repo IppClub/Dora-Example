@@ -23,7 +23,8 @@ for (const entry of imports) {
 await WebAssembly.instantiate(module, importObject);
 
 const glue = fs.readFileSync(path.join(outputDir, "dora-player.js"), "utf8");
-if (!glue.includes('Module["_dora_web_build_probe"]')) {
+// Debug and optimized Emscripten glue use different quote styles.
+if (!/\bModule(?:\[(['"])_dora_web_build_probe\1\]|\._dora_web_build_probe)\s*=(?!=)/.test(glue)) {
 	throw new Error("dora_web_build_probe JavaScript export is missing");
 }
 

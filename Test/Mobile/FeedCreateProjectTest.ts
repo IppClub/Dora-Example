@@ -1,5 +1,8 @@
-import { App, Content, Director, emit, Node, Path, sleep, thread } from "Dora";
+import { App, Content, Director, emit, Label, Node, Path, sleep, thread } from "Dora";
 import { startMobileFeed } from "Dev/Mobile/Feed";
+import { startMobileRemix, type MobileRemixServices } from "Dev/Mobile/Remix";
+import type { AgentSessionItem } from "Agent/Session";
+import type { LLMConfig } from "Agent/Utils";
 import type { FeedEntry } from "Dev/Mobile/FeedModel";
 
 const resultPath = Path(Content.writablePath, "dora-feed-create-project.result");
@@ -22,48 +25,108 @@ thread(() => {
 	const local: FeedEntry[] = [];
 	let attempts = 0;
 	let remixCount = 0;
-	let remixed: FeedEntry | undefined;
+	let remix: Node.Type | undefined;
+	let submit: Node.Type | undefined;
+	let sessions = 0;
+	let sent = 0;
+	let changed = 0;
+	const root = "/workspace/New Game";
+	const session: AgentSessionItem = {
+		id: 93101, projectRoot: root, title: "New Game", kind: "main", rootSessionId: 93101,
+		memoryScope: "main", workMode: "code", status: "IDLE", createdAt: 1, updatedAt: 1,
+	};
+	const config: LLMConfig = { url: "https://example.invalid", model: "test", apiKey: "test", contextWindow: 64000, temperature: 0.1, maxTokens: 1024 };
+	// Exercise real Feed and Remix nodes. Only filesystem creation and Agent services are fixtures.
+	const services: MobileRemixServices = {
+		createSession: (path, title) => {
+			expect(path === root && title === session.title, "Remix started a session for the wrong project");
+			sessions++;
+			return { success: true, session };
+		},
+		getSession: () => ({ success: true, session, messages: [], steps: [], checkpoints: [], relatedSessions: [], hasActivePlan: false }),
+		setWorkMode: () => ({ success: true }),
+		sendPrompt: (id, text) => {
+			expect(id === session.id && text === "Start game", "first request lost its session or draft");
+			sent++;
+			return { success: true, sessionId: id, taskId: 93102 };
+		},
+		respondQuestionnaire: () => { throw new Error("Unexpected questionnaire"); },
+		stopSessionTask: () => undefined,
+		getActiveLLMConfig: () => ({ success: true, id: 93103, config }),
+		getLLMConfig: () => ({ success: true, id: 93103, config }),
+		getLLMConfigSummaries: () => [{ id: 93103, name: "Test", model: "test", active: true }],
+	};
 	let host: Node.Type;
 	host = startMobileFeed({
-		getDiscoverEntries: () => [],
+		getDiscoverEntries: () => [{ id: "catalog", title: "Catalog", description: "", kind: "discover" }],
 		getLocalEntries: () => local,
 		onPlay: () => undefined,
-		onRemix: entry => { remixCount++; remixed = entry; },
+		onRemix: (entry, createProject) => {
+			remixCount++;
+			expect(entry.title === "New Game" && entry.id === "new-project" && !entry.workDir && !!createProject, "invalid pending project");
+			// A stale second tap must not dispatch another draft.
+			if (remixCount === 1) submit?.emit("Tapped");
+			host.emit("SuspendLocalUI");
+			host.visible = false;
+			remix = startMobileRemix({
+				entry, createProject, services,
+				onPlay: () => { throw new Error("Unexpected Play"); },
+				onProjectChanged: project => {
+					expect(project.workDir === root && project.id === "new-game", "wrong created project");
+					changed++;
+				},
+				onBack: () => {
+					host.emit("RestoreFeedEntry", entry);
+					host.visible = true;
+					host.emit("ResumeLocalUI");
+				},
+			});
+		},
 		prepare: () => undefined,
-		createProject: name => {
+		createProject: (name, language) => {
+			expect(name === "New Game" && language === "typescript", "creation lost its name or language");
 			attempts++;
-			find(host, "mobile-project-create-submit")?.emit("Tapped");
 			if (attempts === 1) return { success: false, error: "target-existed" };
-			const entry = { id: "new-game", title: name, description: "Local", kind: "local" as const, fileName: "/workspace/New Game/init", workDir: "/workspace/New Game" };
+			const entry = { id: "new-game", title: name, description: "Local", kind: "local" as const, fileName: root + "/init", workDir: root };
 			local.push(entry);
 			return { success: true, entry };
 		},
 	});
 
-	expect(find(host, "mobile-feed-create") === undefined, "create button leaked into Discover");
-	find(host, "mobile-feed-local-tab")?.emit("Tapped");
-	expect(find(host, "mobile-feed-create") !== undefined, "empty Local feed has no create button");
-
-	find(host, "mobile-feed-create")?.emit("Tapped");
+	// The header exposes Create on both tabs. Cancelling must keep the original selection.
+	expect(find(host, "mobile-feed-card-catalog") !== undefined, "Discover fixture missing");
+	find(host, "mobile-feed-create")!.emit("Tapped");
 	expect(find(host, "mobile-project-create-sheet") !== undefined, "create sheet did not open");
-	find(host, "mobile-project-create-cancel")?.emit("Tapped");
-	expect(find(host, "mobile-project-create-sheet") === undefined, "cancel did not close create sheet");
+	find(host, "mobile-project-create-cancel")!.emit("Tapped");
+	expect(!find(host, "mobile-project-create-sheet") && !!find(host, "mobile-feed-card-catalog"), "cancel changed the Discover selection");
+	expect(attempts === 0 && remixCount === 0, "cancel created a draft");
+	find(host, "mobile-feed-scene-toggle")!.emit("Tapped");
+	// The outgoing card animates in a sibling of the active scene after a tab switch.
+	const scene = find(host, "mobile-feed-scene")!;
+	expect(!find(scene, "mobile-feed-card-catalog"), "Discover card remained in the active Local scene");
+	expect(find(scene, "mobile-feed-create")?.touchEnabled === true, "Local header has no enabled create button");
+	const create = find(scene, "mobile-empty-new");
+	expect(create?.touchEnabled === true && !!find(scene, "mobile-empty-import"), "empty Local actions missing");
+	create!.emit("Tapped");
+	expect(!find(host, "mobile-feed-card-catalog"), "stale Discover card survived the creation sheet rebuild");
+	find(host, "mobile-project-create-input")!.emit("TextInput", "New Game");
+	submit = find(host, "mobile-project-create-submit")!;
+	submit.emit("Tapped");
+	expect(remixCount === 1 && !!remix && !find(host, "mobile-project-create-sheet"), "duplicate submission or draft handoff failed");
+	expect(attempts === 0 && sessions === 0 && local.length === 0, "project created before first request");
+	const editor = remix!;
+	find(editor, "remix-input")!.emit("TextInput", "Start game");
+	find(editor, "remix-send")!.emit("Tapped");
+	expect(attempts === 1 && sessions === 0 && sent === 0 && changed === 0, "failed creation leaked a session or request");
+	expect(editor.visible && !!find(editor, "remix-error"), "recoverable creation failure not shown in Remix");
+	expect((find(editor, "remix-input-text") as Label.Type).text === "Start game", "creation failure discarded the draft");
 
-	find(host, "mobile-feed-create")?.emit("Tapped");
-	find(host, "mobile-project-create-input")?.emit("TextInput", "New Game");
-	find(host, "mobile-project-create-submit")?.emit("Tapped");
-	expect(attempts === 1, "create allowed a reentrant duplicate submission");
-	expect(find(host, "mobile-project-create-sheet") !== undefined, "recoverable failure closed the sheet");
-	expect(find(host, "mobile-project-create-error") !== undefined, "recoverable failure has no error message");
-
-	find(host, "mobile-project-create-submit")?.emit("Tapped");
-	expect(attempts === 2 && remixCount === 1, "successful create did not enter Remix exactly once");
-	expect(remixed?.workDir === "/workspace/New Game", "successful create selected the wrong project");
-	expect(find(host, "mobile-feed-card-new-game") !== undefined, "new local project was not selected before Remix");
-
-	host.emit("RestoreFeedEntry", remixed);
-	host.visible = true;
-	host.emit("ResumeLocalUI");
+	find(editor, "remix-send")!.emit("Tapped");
+	expect(attempts === 2 && remixCount === 1 && sent === 1 && sessions === 1 && changed === 1 && local.length === 1,
+		"retry should create one project and send the original request once");
+	expect(!find(editor, "remix-error"), "retry retained the creation error");
+	find(editor, "remix-back")!.emit("Tapped");
+	expect(host.visible && !editor.parent, "Back did not return from Remix");
 	expect(find(host, "mobile-feed-card-new-game") !== undefined, "return from Remix lost the new project card");
 	expect(find(host, "mobile-feed-index") !== undefined, "refined Feed card has no compact index badge");
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import {loadAgentTsModule} from "./load-agent-ts-module.mjs";
 
 const repoRoot = path.resolve("../..");
 const readAgentSource = relativePath => readFile(path.join(repoRoot, relativePath), "utf8");
@@ -60,12 +61,20 @@ for (const requiredInstruction of [
 ]) {
 	assert.ok(visionSource.includes(requiredInstruction), `missing vision grounding instruction: ${requiredInstruction}`);
 }
-assert.match(visionSource, /temperature:0\.1,top_p:0\.6/);
+const {VISION_PROFILE_VERSION, FIXED_VISION_ROUTES, VISION_REQUEST_PROFILES} =
+	await loadAgentTsModule(path.join(repoRoot, "Assets/Script/Lib/Agent/Config/ProviderProfiles.ts"));
+assert.equal(VISION_PROFILE_VERSION, 9);
+assert.deepEqual(FIXED_VISION_ROUTES.map(({provider, model}) => [provider, model]), [
+	["deepseek", "deepseek-flash"], ["deepseek", "deepseek-flash"], ["glm-coding-cn", "glm-5.3-flash"],
+]);
+assert.deepEqual(VISION_REQUEST_PROFILES["glm-coding-cn"].options, {
+	max_tokens: 8192, thinking: {type: "enabled"}, reasoning_effort: "low", temperature: 0.1, top_p: 0.6,
+});
+assert.deepEqual(VISION_REQUEST_PROFILES.deepseek.options, {max_tokens: 4096, thinking: {type: "disabled"}});
+assert.match(bindingSource, /export \{ VISION_PROFILE_VERSION, VISION_UNAVAILABLE_MESSAGE \} from 'Agent\/Config\/ProviderProfiles'/);
+assert.match(bindingSource, /for \(const route of FIXED_VISION_ROUTES\)/);
+assert.match(visionSource, /const profile = VISION_REQUEST_PROFILES\[binding\.provider\];[\s\S]*stream:false,\.\.\.profile\.options/);
 assert.ok(visionSource.includes("reportGuidance:\"Qualitative visual observation only"));
-assert.match(bindingSource, /VISION_PROFILE_VERSION = 6/);
-assert.match(bindingSource, /model: "deepseek-flash"/);
-assert.match(bindingSource, /model: "glm-5\.3-flash"/);
-assert.match(visionSource, /reasoning_effort:"low"/);
 assert.ok(memorySource.includes("earlier-turn listing does not prove absence"));
 assert.ok(memorySource.includes("Preserve confidence and uncertainty from visual reports"));
 
@@ -77,12 +86,16 @@ for (const requiredRule of ["does not prove that a file is absent", "confidence 
 for (const requiredInstruction of ["separate label for every image", "sprite strips or sheets", "must never be stated as definite facts"]) {
 	assert.ok(visionLua.includes(requiredInstruction), `generated vision prompt is missing instruction: ${requiredInstruction}`);
 }
-assert.match(visionLua, /temperature = 0\.1/);
+const profilesLua = await readAgentSource("Assets/Script/Lib/Agent/Config/ProviderProfiles.lua");
+assert.match(profilesLua, /VISION_PROFILE_VERSION = 9/);
+assert.match(profilesLua, /local DEEPSEEK_FLASH = "deepseek-flash"/);
+assert.match(profilesLua, /local GLM_FLASH = "glm-5\.3-flash"/);
+assert.match(profilesLua, /model = DEEPSEEK_FLASH/);
+assert.match(profilesLua, /model = GLM_FLASH/);
+assert.match(profilesLua, /reasoning_effort = "low",[\s\S]*temperature = 0\.1,[\s\S]*top_p = 0\.6/);
+assert.match(bindingLua, /VISION_PROFILE_VERSION = ____ProviderProfiles\.VISION_PROFILE_VERSION/);
+assert.match(visionLua, /local profile = VISION_REQUEST_PROFILES\[binding\.provider\][\s\S]*profile\.options/);
 assert.ok(visionLua.includes("reportGuidance = \"Qualitative visual observation only"));
-assert.match(bindingLua, /VISION_PROFILE_VERSION = 6/);
-assert.match(bindingLua, /model = "deepseek-flash"/);
-assert.match(bindingLua, /model = "glm-5\.3-flash"/);
-assert.match(visionLua, /reasoning_effort = "low"/);
 assert.ok(memoryLua.includes("earlier-turn listing does not prove absence"));
 assert.ok(memoryLua.includes("Preserve confidence and uncertainty from visual reports"));
 

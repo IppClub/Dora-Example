@@ -6,6 +6,7 @@ local T = require("Agent.Storage.Database")
 local R = require("Dev.Mobile.Remix")
 local manifest = "/tmp/dora-remix-mode-persistence.json"
 local result = "/tmp/dora-remix-mode-persistence.result"
+local theme = require("Dev.Mobile.Theme").goTheme
 local M = {}
 
 local function find(node, tag)
@@ -17,13 +18,15 @@ end
 
 local function selected(host, mode)
 	local button = assert(find(host, "remix-mode-" .. mode), "Missing mode button")
-	local active = false
+	local color
 	button:eachChild(function(child)
 		local label = D.tolua.cast(child, "Label")
-		if label then active = label.color3.r == 23 end
-		return false
+		if label then color = label.color3:toRGB() end
+		return label ~= nil
 	end)
-	return active
+	local active, inactive = theme.brand & 0xffffff, theme.muted & 0xffffff
+	assert(active ~= inactive and (color == active or color == inactive), "Unexpected mode label color")
+	return color == active
 end
 
 local function open(fixture)

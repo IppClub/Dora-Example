@@ -94,18 +94,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
     parser.add_argument("--assets", type=Path, default=ROOT / "Assets")
-    parser.add_argument("--port", default="8866")
+    parser.add_argument("--port", type=int, default=8866)
     parser.add_argument("--output", type=Path)
     phase = parser.add_mutually_exclusive_group()
     phase.add_argument("--compile-only", action="store_true")
     phase.add_argument("--skip-compile", action="store_true")
     args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("--port must be in 1..65535")
     if (args.compile_only or args.skip_compile) and args.output is None:
         parser.error("--output is required when running one phase")
     executable = args.executable.resolve()
     assets = args.assets.resolve()
     env = {k: v for k, v in os.environ.items() if k.lower() not in {
-        "http_proxy", "https_proxy", "all_proxy", "no_proxy"}}
+        "http_proxy", "https_proxy", "all_proxy", "no_proxy", "dora_cli_script"}}
     directory = args.output or Path(tempfile.mkdtemp(prefix="dora-callback-trace-"))
     directory.mkdir(parents=True, exist_ok=True)
     # Exercise dotted directory names and paths exceeding Lua's short_src limit.
@@ -116,8 +118,13 @@ def main():
         (project / "sync-error.ts").write_text(TS_SYNC, encoding="utf-8")
         (project / "init.ts").write_text("export {};\n", encoding="utf-8")
         command = [str(executable), "--asset", str(assets), "cli", "build", "--lang", "ts",
-                   "-p", str(project), "--port", args.port, "--timeout", "90", "--json"]
-        build = subprocess.run(command, env=env, capture_output=True, text=True, timeout=100)
+                   "-p", str(project), "--timeout", "90", "--json"]
+        build_env = env.copy()
+        if args.port != 8866:
+            build_env.update(DORA_CLI_SCRIPT=str(Path(__file__).resolve().parents[1] / "support/cli_loopback.lua"),
+                             DORA_TEST_CLI_PATH=str(assets / "Script/Dev/cli.lua"),
+                             DORA_TEST_CLI_PORT=str(args.port))
+        build = subprocess.run(command, env=build_env, capture_output=True, text=True, timeout=100)
         (directory / "build.stdout.json").write_text(build.stdout, encoding="utf-8")
         assert build.returncode == 0, (build.returncode, build.stdout, build.stderr)
         assert json.loads(build.stdout)["success"], build.stdout

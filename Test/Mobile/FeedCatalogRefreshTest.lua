@@ -67,8 +67,11 @@ D.thread(function()
 			get("mobile-project-index-refresh"):emit("Tapped")
 			-- A user switching tabs while refreshing must also keep their choice.
 			get("mobile-project-index-back"):emit("Tapped")
-			get("mobile-feed-local-tab"):emit("Tapped"); get("mobile-feed-index"):emit("Tapped")
+			get("mobile-feed-scene-toggle"):emit("Tapped")
+			get("mobile-feed-card-local")
+			get("mobile-feed-index"):emit("Tapped")
 			entries={entry}; done(true)
+			get("mobile-project-index-entry-0")
 			assert(not find(host,"mobile-project-index-refresh"))
 			host:removeFromParent(true); host=nil
 		end

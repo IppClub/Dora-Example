@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import {loadAgentTsModule} from "./load-agent-ts-module.mjs";
 
 const repo = path.resolve("../..");
 const read = relative => readFile(path.join(repo, relative), "utf8");
@@ -29,7 +30,7 @@ const toolHandlersLua = await read("Assets/Script/Lib/Agent/Tool/Handlers.lua");
 const memoryLua = await read("Assets/Script/Lib/Agent/Runtime/Memory.lua");
 const utilsLua = await read("Assets/Script/Lib/Agent/Utils.lua");
 const webServer = await read("Assets/Script/Dev/WebServer.yue");
-const llmConfigDialog = await read("Tools/dora-dora/src/LLMConfigDialog.tsx");
+const {LLM_PROVIDER_PRESETS} = await loadAgentTsModule(path.join(repo, "Assets/Script/Lib/Agent/Config/ProviderPresets.ts"));
 const legacyToolName = ["search", "dora", "api"].join("_");
 const legacyRequestField = ["doc", "Source"].join("");
 
@@ -75,13 +76,12 @@ assert.doesNotMatch(memoryLua, /HISTORY_MAX_BYTES/);
 assert.doesNotMatch(utils, /function applyProviderLLMDefaults/);
 assert.doesNotMatch(utilsLua, /local function applyProviderLLMDefaults/);
 assert.match(utils, /customOptions: normalizeLLMCustomOptions\(config\["custom_options"\]\)/);
-assert.match(memory, /const auxiliaryOptions = getAuxiliaryLLMOptions\(this\.config\.llmConfig\)/);
-assert.match(memory, /\}, auxiliaryOptions\);/);
-const deepSeekTemplate = llmConfigDialog.slice(
-	llmConfigDialog.indexOf("id: 'deepseek'"),
-	llmConfigDialog.indexOf("id: 'moonshot'"),
-);
-assert.equal((deepSeekTemplate.match(/thinking: \{ type: 'disabled' \}/g) ?? []).length, 1,
+assert.match(memory, /const compressionLLMOptions = resolveLLMRequestOptions\(llmOptions, this\.config\.llmConfig, "auxiliary"\)/);
+assert.match(memory, /this\.trySharedPrefixHandoff\(currentMemory, compressionLLMOptions, context\)/);
+assert.match(memoryLua, /resolveLLMRequestOptions\(llmOptions, self\.config\.llmConfig, "auxiliary"\)/);
+const deepSeek = JSON.parse(LLM_PROVIDER_PRESETS.find(preset => preset.id === "deepseek").customOptions);
+assert.equal(deepSeek.thinking, undefined, "normal requests must not disable DeepSeek thinking");
+assert.deepEqual(deepSeek.auxiliaryOptions.thinking, {type: "disabled"},
 	"DeepSeek should disable thinking only for auxiliary memory-compression calls");
 assert.match(doraDocSearchLua, /function ____exports\.searchDoraDoc\(req\)/);
 assert.match(workspaceToolsLua, /"!\*\*\/love\.d\." \.\. ext/);
@@ -110,8 +110,10 @@ for (const language of ["en", "zh-Hans"]) {
 		assert.match(tealDefinition, new RegExp(`^local type ${name} = LoveEnums\\.${name}$`, "m"), `${language}/love.d.tl must retain the short alias for Love.${name}`);
 	}
 	assert.match(tealDefinition, /circle: function\(mode: DrawMode,/);
-	assert.match(tealDefinition, /setFilter: function\(self: Image, min_filter: FilterMode, mag_filter\?: FilterMode,/);
-	assert.match(tealDefinition, /getGamepadMapping: function\(self: Joystick, input: GamepadAxis \| GamepadButton\): JoystickInputType \| nil,/);
+	assert.match(tealDefinition.replace(/--[^\n]*/g, ""), /local record Image\s+embed Texture\b/);
+	assert.match(tealDefinition, /setFilter: function\(self: Texture, min_filter: FilterMode, mag_filter\?: FilterMode,/);
+	assert.match(tealDefinition, /getGamepadMapping: function\(self: Joystick, input: GamepadAxis\): JoystickInputType \| nil, integer \| nil, JoystickHat \| nil/);
+	assert.match(tealDefinition, /getGamepadMapping: function\(self: Joystick, input: GamepadButton\): JoystickInputType \| nil, integer \| nil, JoystickHat \| nil/);
 	assert.match(tealDefinition, /getOS: function\(\): OS/);
 	assert.match(tealDefinition, /newBody: function\(world: World, x\?: number, y\?: number, body_type\?: BodyType\)/);
 	assert.doesNotMatch(tealDefinition, /(rectangle|circle|ellipse|polygon): function\(mode: string,/);
@@ -130,7 +132,18 @@ for (const language of ["en", "zh-Hans"]) {
 				.map(line => line.match(/@param\s+(\w+)\s+\(([^)]+)\)/))
 				.find(match => match?.[1] === parameterMatch[1]);
 			if (!documented) continue;
-			assert.equal(documented[2], parameterMatch[2], `${language}/love.d.tl ${parameterMatch[1]} documentation must use its enum type`);
+			// Teal documents an overload group once, using the union of the
+			// corresponding parameter types. Verify each member in declaration order.
+			const method = tealLines[lineIndex].trim().split(":")[0];
+			const types = new Set(parameterMatch[2].split(" | "));
+			for (let next = lineIndex + 1; tealLines[next]?.trim().startsWith(method + ": function("); next++) {
+				const parameters = tealLines[next].match(/function\((.*)\)/)[1].split(/,\s*/);
+				for (const arg of parameters) {
+					const match = arg.match(/^(\w+)(?:\?)?:\s*(.+)$/);
+					if (match?.[1] === parameterMatch[1]) for (const type of match[2].split(" | ")) types.add(type);
+				}
+			}
+			assert.equal(documented[2], [...types].join(" | "), `${language}/love.d.tl ${parameterMatch[1]} documentation must use its enum type`);
 			checkedEnumParamDocs++;
 		}
 		if (!signature[2]) continue;

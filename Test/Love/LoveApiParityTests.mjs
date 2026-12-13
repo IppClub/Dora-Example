@@ -114,8 +114,7 @@ assert(runtime.includes("class Base = ::love::Object>")
 	&& runtime.includes("struct DoraHandleObject : Base"),
 	"Dora backend handles must share the Love Object-backed polymorphic handle wrapper");
 for (const type of ["Image", "Canvas", "Cursor", "Font", "Shader", "AudioSource",
-	"Video", "RecordingDevice", "PhysicsWorld", "PhysicsBody", "PhysicsShape",
-	"PhysicsFixture", "PhysicsJoint"]) {
+	"Video", "RecordingDevice"]) {
 	assert(new RegExp(`struct ${type}Userdata final\\s*\\n\\s*: DoraHandleObject<`).test(runtime),
 		`${type} userdata bypasses the shared Dora handle wrapper`);
 }
@@ -493,10 +492,11 @@ assert(runtime.includes("void pushNewDoraHandleObject(lua_State *state, ::love::
 	&& runtime.includes("object->release();"),
 	"new Dora handle wrappers must hand their constructor reference to Love's Lua Proxy");
 const doraHandleAllocations = [...runtime.matchAll(
-	/auto \*(\w+) = new (Image|Canvas|Cursor|Font|Shader|AudioSource|Video|RecordingDevice|PhysicsWorld|PhysicsBody|PhysicsShape|PhysicsFixture|PhysicsJoint)Userdata\b/g)];
-assert(doraHandleAllocations.length === 28
+	/auto \*(\w+) = new (Image|Canvas|Cursor|Font|Shader|AudioSource|Video|RecordingDevice)Userdata\b/g)];
+assert(doraHandleAllocations.length === 8
+	&& runtime.includes("return new VideoUserdata(_runtime, stream, image, dpiScale);")
 	&& runtime.includes("return new ShaderUserdata(_runtime, handle, std::move(warnings));"),
-	`expected 28 direct Lua/factory handoffs plus the state-local Shader factory handoff, found ${doraHandleAllocations.length}`);
+	`expected 8 direct Lua/factory handoffs plus the Shader and Video factory handoffs, found ${doraHandleAllocations.length}`);
 for (const allocation of doraHandleAllocations) {
 	const [_, variable, type] = allocation;
 	const tail = runtime.slice(allocation.index, allocation.index + 1200);
@@ -508,12 +508,10 @@ for (const allocation of doraHandleAllocations) {
 	const factoryHandoff = (type === "Canvas" || type === "Image")
 		&& tail.includes(`return ${variable};`);
 	const fontFactoryHandoff = type === "Font" && tail.includes(`return ${variable};`);
-	const shapeFactoryHandoff = type === "PhysicsShape" && variable === "edge"
-		&& tail.includes(`return ${variable};`);
-	assert(proxyHandoff || nativeHandoff || factoryHandoff || fontFactoryHandoff || shapeFactoryHandoff,
+	assert(proxyHandoff || nativeHandoff || factoryHandoff || fontFactoryHandoff,
 		`${type} wrapper allocation '${variable}' does not transfer its initial native reference`);
 }
-assert(!/luax_pushtype\([^;]+(?:Image|Canvas|Cursor|Font|Shader|AudioSource|Video|RecordingDevice|Physics(?:World|Body|Shape|Fixture|Joint))(?:Userdata::type|LoveType)[^;]*\);\s*\w+->release\(\);/.test(runtime),
+assert(!/luax_pushtype\([^;]+(?:Image|Canvas|Cursor|Font|Shader|AudioSource|Video|RecordingDevice)(?:Userdata::type|LoveType)[^;]*\);\s*\w+->release\(\);/.test(runtime),
 	"Dora handle Proxy ownership handoff must use pushNewDoraHandleObject instead of an open-coded pair");
 
 for (const [set, retain] of [
@@ -524,11 +522,6 @@ for (const [set, retain] of [
 	["_audioHandles", "retainLoveAudioSourceHandle"],
 	["_mouseCursorHandles", "retainLoveCursorHandle"],
 	["_recordingHandles", "retainLoveRecordingHandle"],
-	["_physicsWorldHandles", "retainLovePhysicsWorldHandle"],
-	["_physicsBodyHandles", "retainLovePhysicsBodyHandle"],
-	["_physicsShapeHandles", "retainLovePhysicsShapeHandle"],
-	["_physicsFixtureHandles", "retainLovePhysicsFixtureHandle"],
-	["_physicsJointHandles", "retainLovePhysicsJointHandle"],
 ]) {
 	assert(runtime.split(`${set}.insert(`).length - 1 === 1
 		&& runtime.includes(`void LoveRuntime::${retain}(`),
@@ -547,28 +540,39 @@ for (const [call, expected] of [
 	["_audioBackend->releaseSource(", 1],
 	["_audioBackend->stopRecording(", 1],
 	["_mouseBackend->releaseCursor(", 1],
-	["_physicsBackend->releaseWorld(", 1],
-	["_physicsBackend->releaseBody(", 1],
-	["_physicsBackend->releaseShape(", 1],
-	["_physicsBackend->releaseFixture(", 1],
-	["_physicsBackend->releaseJoint(", 1],
 ]) {
 	assert(runtime.split(call).length - 1 === expected,
 		`${call.slice(0, -1)} bypasses or duplicates the centralized Dora handle release path`);
 }
 
-for (const functionName of ["physicsWorldDestroy", "recordingDeviceStop"]) {
-	const start = runtime.indexOf(`int LoveRuntime::${functionName}(`);
-	const end = runtime.indexOf("\nint LoveRuntime::", start + 1);
-	assert(start >= 0 && runtime.slice(start, end < 0 ? runtime.length : end)
-		.includes("releaseDoraHandle()"),
-		`${functionName} bypasses the shared Dora handle wrapper`);
+assert(runtime.match(/int LoveRuntime::recordingDeviceStop\([\s\S]*?\n\}/)?.[0].includes("releaseDoraHandle()"),
+	"recordingDeviceStop bypasses the shared Dora handle wrapper");
+
+// LOVE's Box2D objects own their lifetimes independently of Dora handle sets.
+const physicsSource = name => readSource(nodePath.join(doraSSRRoot,
+	"Source/3rdParty/Love/src/modules/physics/box2d", name + ".cpp"));
+const physicsWrapper = physicsSource("wrap_Physics");
+assert(!/_physicsBackend|Physics(?:Body|Contact|World|Shape|Fixture|Joint)Userdata/.test(runtime)
+	&& /::love::physics::box2d::luaopen_love_physics\(_state\);\s*lua_setfield\(_state, -2, "physics"\);/.test(runtime)
+	&& physicsWrapper.includes("luax_getmodule<Physics>(L, Module::M_PHYSICS)")
+	&& physicsWrapper.includes("physics->activate();")
+	&& physicsWrapper.includes("w.functions = functions;")
+	&& physicsWrapper.includes("w.types = types;")
+	&& physicsWrapper.includes("return luax_register_module(L, w);")
+	&& physicsSource("Physics").includes("meter = localMeter;"),
+	"LOVE physics must use its state-local Box2D module and meter");
+const constructors = [...physicsWrapper.matchAll(/int w_(new\w+)\(lua_State \*L\)\s*\{([\s\S]*?)\n\}/g)];
+assert(constructors.length === 19, "LOVE 11.5 physics constructor inventory changed");
+for (const [, name, wrapper] of constructors) {
+	// Variable-length shape constructors parse their Lua stack in Physics.cpp.
+	const body = wrapper.includes(`instance()->${name}(L);`)
+		? physicsSource("Physics").split(`int Physics::${name}(lua_State *L)`)[1]?.split("\n}")[0] ?? ""
+		: wrapper;
+	const pushes = [...body.matchAll(/luax_pushtype\(L, (\w+)\);/g)];
+	const handoffs = [...body.matchAll(/luax_pushtype\(L, (\w+)\);\s*\1->release\(\);/g)];
+	assert(pushes.length > 0 && pushes.length === handoffs.length,
+		`Box2D ${name} did not transfer its initial reference to the Lua proxy`);
 }
-const jointDestroyStart = runtime.indexOf("void LoveRuntime::destroyPhysicsJointObject(");
-const jointDestroyEnd = runtime.indexOf("\nfloat PhysicsJointUserdata::getScalar(", jointDestroyStart);
-assert(jointDestroyStart >= 0 && runtime.slice(jointDestroyStart, jointDestroyEnd)
-	.includes("releaseDoraHandle()"),
-	"destroyPhysicsJointObject bypasses the shared Dora handle wrapper");
 
 function functionBody(name) {
 	const match = runtime.match(new RegExp(`void LoveRuntime::${name}\\(\\)\\n\\{([\\s\\S]*?)(?=\\nvoid LoveRuntime::)`));
@@ -674,7 +678,7 @@ const runtimeModules = new Map([
 	["System", upstreamMethods("system/wrap_System.cpp")],
 	["ThreadModule", upstreamMethods("thread/wrap_ThreadModule.cpp")],
 	["VideoModule", moduleRegistrationNames("video")],
-	["Physics", moduleRegistrationNames("physics")],
+	["Physics", upstreamMethods("physics/box2d/wrap_Physics.cpp")],
 ]);
 // Internal closure capture used by module-level RNG methods, not an upstream
 // Love Lua API and intentionally absent from editor declarations.
@@ -864,49 +868,31 @@ assert(functionBody("registerThreadTypes").includes("::love::thread::luaopen_thr
 	&& !runtime.includes("int LoveRuntime::channelPush("),
 	"Thread and Channel must use Love's original Types and wrappers over Dora's state-local Lua 5.5 worker backend");
 
-runtimeObjects.set("Joint", union(upstreamMethods("physics/wrap_Joint.cpp"),
-	new Set(["type", "typeOf", "release"])));
+const objectAliases = new Map([
+	["Shape", ["Shape", "CircleShape", "PolygonShape", "EdgeShape", "ChainShape"]],
+	["Joint", ["Joint", "DistanceJoint", "RevoluteJoint", "PrismaticJoint", "WeldJoint",
+		"FrictionJoint", "RopeJoint", "PulleyJoint", "WheelJoint", "MouseJoint", "MotorJoint", "GearJoint"]],
+]);
 
-assert(functionBody("registerPhysicsTypes").includes("::love::physics::luaopen_body(_state);")
-	&& !runtime.includes("int LoveRuntime::physicsBodyDestroy(")
-	&& /struct PhysicsBodyUserdata final[\s\S]*?::love::physics::Body>/.test(runtime),
-	"Body must use Love's original Type and wrapper over Dora's state-local physics backend");
-runtimeObjects.set("Body", union(upstreamMethods("physics/wrap_Body.cpp"),
-	new Set(["type", "typeOf", "release"])));
-const worldMethods = upstreamMethods("physics/wrap_World.cpp");
-worldMethods.delete("setContactFilter");
-worldMethods.delete("getContactFilter");
-runtimeObjects.set("World", union(worldMethods, new Set(["type", "typeOf", "release"])));
-runtimeObjects.set("Contact", union(upstreamMethods("physics/wrap_Contact.cpp"),
-	new Set(["type", "typeOf", "release"])));
-runtimeObjects.set("Fixture", union(upstreamMethods("physics/wrap_Fixture.cpp"),
-	new Set(["type", "typeOf", "release"])));
-runtimeObjects.set("Shape", union(upstreamMethods("physics/wrap_Shape.cpp"),
-	new Set(["type", "typeOf", "release"])));
-assert(functionBody("registerPhysicsTypes").includes("::love::physics::luaopen_world(_state);")
-	&& !functionBody("registerPhysicsTypes").includes("registerType(&::love::physics::World::type")
-	&& /struct PhysicsWorldUserdata final[\s\S]*?::love::physics::World>/.test(runtime),
-	"World must use Love's original Type and wrapper over Dora's state-local physics backend");
-assert(functionBody("registerPhysicsTypes").includes("::love::physics::luaopen_contact(_state);")
-	&& !functionBody("registerPhysicsTypes").includes("registerType(&::love::physics::Contact::type")
-	&& !runtime.includes("int LoveRuntime::physicsContactGetPositions(")
-	&& /struct PhysicsContactUserdata final\s*:\s*::love::physics::Contact/.test(runtime),
-	"Contact must use Love's original Type and wrapper over Dora's state-local physics backend");
-assert(functionBody("registerPhysicsTypes").includes("::love::physics::luaopen_fixture(_state);")
-	&& !functionBody("registerPhysicsTypes").includes("registerType(&::love::physics::Fixture::type")
-	&& !runtime.includes("int LoveRuntime::physicsFixtureDestroy(")
-	&& /struct PhysicsFixtureUserdata final[\s\S]*?::love::physics::Fixture>/.test(runtime),
-	"Fixture must use Love's original Type and wrapper over Dora's state-local physics backend");
-assert(functionBody("registerPhysicsTypes").includes("::love::physics::luaopen_shape(_state);")
-	&& !functionBody("registerPhysicsTypes").includes("registerType(&::love::physics::Shape::type")
-	&& !runtime.includes("int LoveRuntime::physicsShapeGetType(")
-	&& /struct PhysicsShapeUserdata final[\s\S]*?::love::physics::Shape>/.test(runtime),
-	"Shape must use Love's adapted original wrappers over Dora's state-local physics backend");
-assert(functionBody("registerPhysicsTypes").includes("::love::physics::luaopen_joint(_state);")
-	&& !functionBody("registerPhysicsTypes").includes("registerType(&::love::physics::Joint::type")
-	&& !runtime.includes("int LoveRuntime::physicsDistanceJointGetLength(")
-	&& /struct PhysicsJointUserdata final[\s\S]*?::love::physics::Joint>/.test(runtime),
-	"Joint methods must use Love's adapted original wrappers over Dora's state-local physics backend");
+// Teal flattens the Joint/Shape families, whereas TypeScript declares
+// the subclasses individually. Audit every concrete upstream registration.
+const physicsTypes = new Map();
+for (const base of ["World", "Body", "Fixture", "Contact", "Shape", "Joint"]) {
+	const group = new Set(["type", "typeOf", "release"]);
+	for (const type of objectAliases.get(base) ?? [base]) {
+		const wrapper = physicsSource("wrap_" + type);
+		const loader = "luaopen_" + type.toLowerCase();
+		const inherited = type === base ? "" : `w_${base}_functions, `;
+		assert(physicsWrapper.includes(loader + ",") && wrapper.includes(`int ${loader}(lua_State *L)`)
+			&& wrapper.includes(`luax_register_type(L, &${type}::type, ${inherited}w_${type}_functions, nullptr)`),
+			`Missing Box2D ${type} registration or base method table`);
+		const methods = upstreamMethods(`physics/box2d/wrap_${type}.cpp`);
+		assert(methods.size > 0, `Missing ${type} method table`);
+		physicsTypes.set(type, union(physicsTypes.get(base) ?? group, methods));
+		for (const method of methods) group.add(method);
+	}
+	runtimeObjects.set(base, group);
+}
 
 const upstreamGraphicsModule = upstreamGraphicsMethods("Graphics");
 upstreamGraphicsModule.delete("_setDefaultShaderCode");
@@ -1081,6 +1067,10 @@ function parseTypeScriptDeclarations(text, fileName) {
 		ts.forEachChild(node, visit);
 	}
 	visit(source);
+	return flattenMethods(own, bases, fileName);
+}
+
+function flattenMethods(own, bases, fileName) {
 	const flattened = new Map();
 	function methods(name, visiting = new Set()) {
 		if (flattened.has(name)) return flattened.get(name);
@@ -1098,6 +1088,7 @@ function parseTypeScriptDeclarations(text, fileName) {
 
 function parseTealDeclarations(text, fileName) {
 	const records = new Map();
+	const bases = new Map();
 	const stack = [];
 	for (const [lineNumber, line] of text.split(/\r?\n/).entries()) {
 		const record = line.match(/^(\s*)(?:local\s+)?record\s+([A-Za-z_]\w*)\s*$/);
@@ -1114,12 +1105,22 @@ function parseTealDeclarations(text, fileName) {
 			continue;
 		}
 		if (!stack.length) continue;
+		const embed = line.match(/^\s*embed\s+([A-Za-z_]\w*)\s*$/);
+		if (embed) {
+			const type = stack.at(-1).name;
+			if (!bases.has(type)) bases.set(type, []);
+			bases.get(type).push(embed[1]);
+			continue;
+		}
 		const field = line.match(/^\s*([A-Za-z_]\w*):\s*function\b/);
 		if (field) records.get(stack.at(-1).name).add(field[1]);
 		if (/^\s*[^-\s]/.test(line) && line.includes(": function") && !field)
 			throw new Error(`${fileName}:${lineNumber + 1} has an unparsed function field`);
 	}
-	return records;
+	for (const [name, embedded] of bases)
+		for (const base of embedded)
+			assert(records.has(base), `${fileName} embeds missing ${base} in ${name}`);
+	return flattenMethods(records, bases, fileName);
 }
 
 function compareSurface(label, runtimeSurface, declarations, aliases = new Map()) {
@@ -1140,12 +1141,6 @@ function compareSurface(label, runtimeSurface, declarations, aliases = new Map()
 	return methodCount;
 }
 
-const objectAliases = new Map([
-	["Shape", ["Shape", "CircleShape", "PolygonShape", "EdgeShape", "ChainShape"]],
-	["Joint", ["Joint", "DistanceJoint", "RevoluteJoint", "PrismaticJoint", "WeldJoint",
-		"FrictionJoint", "RopeJoint", "PulleyJoint", "WheelJoint", "MouseJoint", "MotorJoint", "GearJoint"]],
-]);
-
 const declarationFiles = [
 	["English TypeScript", "Assets/Script/Lib/Dora/en/love.d.ts", parseTypeScriptDeclarations],
 	["Chinese TypeScript", "Assets/Script/Lib/Dora/zh-Hans/love.d.ts", parseTypeScriptDeclarations],
@@ -1159,6 +1154,8 @@ for (const [label, path, parser] of declarationFiles) {
 	const declarations = parser(text, path);
 	checkedMethods += compareSurface(`${label} modules`, runtimeModules, declarations);
 	checkedMethods += compareSurface(`${label} objects`, runtimeObjects, declarations, objectAliases);
+	if (parser === parseTypeScriptDeclarations)
+		compareSurface(`${label} Box2D subtypes`, physicsTypes, declarations);
 }
 
 console.log(`PASS: Love 11.5 wrapper parity (${upstreamGraphicsMethodChecks} Graphics + ${upstreamCoreMethodChecks} core method checks); runtime API parity across English/Chinese TypeScript/Teal declarations (${checkedMethods} method checks)`);

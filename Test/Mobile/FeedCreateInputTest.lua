@@ -1,6 +1,8 @@
 -- Native input/view regression, with mock creation: no project or Agent writes.
 local D = require("Dora")
 local F = require("Dev.Mobile.Feed")
+local theme = require("Dev.Mobile.Theme").goTheme
+local blurColor, focusColor = theme.border & 0xffffff, theme.brand & 0xffffff
 local function find(node, tag)
 	if node.tag == tag then return node end
 	local result
@@ -21,7 +23,9 @@ D.thread(function()
 		for _=1,40 do if D.HttpServer.wsConnectionCount==0 then break end; D.sleep(0.05) end
 		assert(D.HttpServer.wsConnectionCount==0, "Disconnect Web IDE before native input tests")
 		D.App.winSize = D.Size(390, 820); D.sleep(0.2)
+		assert(blurColor ~= focusColor, "Focus must be visually distinct")
 		local syncProgress, syncDone
+		local draft, createDraft
 		local submitted, languages, remixCount = {}, {}, 0
 		local entries = {{id="input-fixture", title="输入框验证", kind="local", description="名称与焦点测试", workDir=D.Content.assetPath}}
 		host = F.startMobileFeed({
@@ -29,7 +33,7 @@ D.thread(function()
 			getDiscoverEntries=function() return {} end,
 			syncDiscover=function(progress, done) syncProgress=progress;syncDone=done end,
 			onPlay=function() error("Unexpected Play") end,
-			onRemix=function() remixCount=remixCount+1 end,
+			onRemix=function(entry, create) remixCount=remixCount+1; draft=entry; createDraft=create end,
 			prepare=function() error("Unexpected prepare") end,
 			createProject=function(name, language)
 				submitted[#submitted+1]=name
@@ -39,6 +43,19 @@ D.thread(function()
 			end,
 		})
 		local function get(tag) return assert(find(host, tag), tag) end
+		local function expectLanguage(selected)
+			for _, language in ipairs({"typescript", "lua"}) do
+				local button = get("mobile-project-create-language-"..language)
+				local dot = find(button, button.tag.."-radio-dot")
+				assert((dot ~= nil) == (selected == language), "Incorrect project language: "..language)
+			end
+		end
+		local function tapInput(input, touch)
+			-- TapBegan resets the preceding drag distance for this new gesture.
+			input:emit("TapBegan")
+			input:emit("TapEnded")
+			input:emit("Tapped", touch)
+		end
 		local function outside()
 			get("mobile-project-create-focus-observer"):emit("TapFilter", {enabled=true,worldLocation=D.Vec2(-10000,-10000)})
 		end
@@ -52,10 +69,10 @@ D.thread(function()
 		local label = get("remix-input-text")
 		local border = get("mobile-project-create-input-border")
 		assert(not input.keyboardEnabled and hint.visible and not caret.visible, "Pending auto-focus not cancelled: keyboard="..tostring(input.keyboardEnabled).." hint="..tostring(hint.visible).." caret="..tostring(caret.visible))
-		assert(border.color3:toRGB()==0x343b48, "Blur border is not gray")
+		assert(border.visible and border.color3:toRGB()==blurColor, "Wrong unfocused input border")
 		D.App:saveScreenshot("/tmp/dora-feed-create-blur"); D.sleep(0.15)
-		input:emit("Tapped"); D.sleep(0.1)
-		assert(input.keyboardEnabled and not hint.visible and border.color3:toRGB()==0xffcc33, "Focus view/border incorrect")
+		tapInput(input); D.sleep(0.1)
+		assert(input.keyboardEnabled and not hint.visible and border.visible and border.color3:toRGB()==focusColor, "Focus view/border incorrect")
 		input:emit("TextInput", "甲乙🙂"); input:emit("KeyDown", "Left"); input:emit("TextInput", "中")
 		assert(label.text=="甲乙中🙂", "UTF-8 insert at cursor")
 		input:emit("KeyDown", "BackSpace"); input:emit("KeyDown", "Delete")
@@ -66,15 +83,15 @@ D.thread(function()
 		assert(label.text=="ABni甲乙", "Preedit at cursor")
 		input:emit("KeyDown", "BackSpace"); input:emit("KeyDown", "Return")
 		get("mobile-project-create-submit"):emit("Tapped")
-		assert(label.text=="ABni甲乙" and #submitted==0, "Preedit modified/created project")
+		assert(label.text=="ABni甲乙" and #submitted==0 and remixCount==0, "Preedit modified/created project")
 		syncProgress("test sync"); syncDone(true)
 		assert(get("mobile-project-create-input")==input and input.keyboardEnabled and label.text=="ABni甲乙", "Catalog refresh replaced IME/preedit")
 		input:emit("TextInput", "你"); assert(label.text=="AB你甲乙", "Preedit commit duplicated")
 		input:emit("TextEditing", "cancel", 2); outside()
 		get("mobile-project-create-submit"):emit("Tapped")
-		assert(#submitted==0 and label.text=="AB你甲乙" and not input.keyboardEnabled, "Composition dismissal submitted")
-		assert(border.color3:toRGB()==0x343b48 and not caret.visible and not hint.visible, "Nonempty blur view")
-		input:emit("Tapped", {location=D.Vec2(12, input.height-9)}); D.sleep(0.1)
+		assert(#submitted==0 and remixCount==0 and label.text=="AB你甲乙" and not input.keyboardEnabled, "Composition dismissal submitted")
+		assert(border.color3:toRGB()==blurColor and not caret.visible and not hint.visible, "Nonempty blur view")
+		tapInput(input, {location=D.Vec2(12, input.height-9)}); D.sleep(0.1)
 		input:emit("TextInput", "X"); assert(label.text=="XAB你甲乙", "Tap caret/refocus failed")
 		input:emit("KeyDown", "End"); input:emit("TextInput", string.rep("长名称🙂", 24))
 		local content, clip = get("remix-input-content"), get("remix-input-clip")
@@ -85,30 +102,49 @@ D.thread(function()
 		local tail=content.x
 		input:emit("TapBegan");input:emit("TapMoved",{delta=D.Vec2(30,0)})
 		assert(content.x>tail, "Horizontal drag did not reveal earlier text")
-		input:emit("Tapped",{location=D.Vec2(12,22)})
+		input:emit("TapEnded"); input:emit("Tapped",{location=D.Vec2(12,22)})
 		input:emit("KeyDown", "Home"); assert(content.x==0, "Home did not reveal start of name")
 		input:emit("KeyDown", "End")
 		for _=1, 96 do input:emit("KeyDown", "BackSpace") end
 		assert(label.text=="XAB你甲乙", "Long input deletion")
 		get("mobile-project-create-language-lua"):emit("Tapped")
 		assert(get("mobile-project-create-input")==input and label.text=="XAB你甲乙", "Language selection lost draft/input")
-		assert(get("mobile-project-create-error").text:find("Lua",1,true), "Lua starter hint missing")
-		input:emit("Tapped"); D.sleep(0.1)
+		expectLanguage("lua")
+		assert(not input.keyboardEnabled and border.color3:toRGB()==blurColor, "Language change retained focus")
+		tapInput(input); D.sleep(0.1)
 		D.App:saveScreenshot("/tmp/dora-feed-create-focus"); D.sleep(0.15)
+		assert(input.keyboardEnabled and label.text=="XAB你甲乙", "Refocus failed before resize")
 		D.App.winSize=D.Size(430,820); D.sleep(0.2)
 		input=get("mobile-project-create-input"); label=get("remix-input-text")
-		assert(input.keyboardEnabled and label.text=="XAB你甲乙", "Resize lost focus/draft")
+		assert(input.keyboardEnabled and label.text=="XAB你甲乙", "Resize lost focus/draft: keyboard="..tostring(input.keyboardEnabled).." text="..label.text.." width="..input.width)
+		expectLanguage("lua")
+		-- An invalid name still fails inside the sheet and must remain editable.
+		local hintText = get("mobile-project-create-error").text
+		input:emit("KeyDown", "End"); input:emit("TextInput", "/")
+		outside(); get("mobile-project-create-submit"):emit("Tapped")
+		local invalid = get("mobile-project-create-error").text
+		assert(invalid~="" and invalid~=hintText and get("remix-input-text").text=="XAB你甲乙/", "Validation lost draft or did not show error")
+		assert(#submitted==0 and remixCount==0 and not input.keyboardEnabled, "Invalid name submitted or retained focus")
+		assert(get("mobile-project-create-input-border").color3:toRGB()==blurColor, "Failure retained focus border")
+		expectLanguage("lua")
+		input = get("mobile-project-create-input")
+		tapInput(input); D.sleep(0.1)
+		input:emit("KeyDown", "End"); input:emit("KeyDown", "BackSpace")
+		-- Feed hands a draft to Remix. Project creation waits for its first request.
 		input:emit("KeyDown", "Return")
-		assert(submitted[1]=="XAB你甲乙" and get("remix-input-text").text==submitted[1], "Failure lost draft")
+		assert(remixCount==1 and #submitted==0 and draft.id=="new-project" and draft.title=="XAB你甲乙", "Unexpected draft or eager creation")
+		assert(not find(host,"mobile-project-create-sheet") and not input.keyboardEnabled, "Draft retained input focus")
+		local failed = createDraft()
+		assert(not failed.success and failed.error=="target-existed" and submitted[1]==draft.title, "Failure lost draft")
 		assert(languages[1]=="lua", "Lua selection not passed to creation")
-		assert(get("mobile-project-create-input-border").color3:toRGB()==0x343b48, "Failure retained focus border")
-		get("mobile-project-create-submit"):emit("Tapped")
-		assert(#submitted==2 and remixCount==1 and not find(host,"mobile-project-create-sheet"), "Retry did not create/remix")
+		local retry = createDraft()
+		assert(retry.success and retry.entry==entries[1] and #submitted==2 and submitted[2]=="XAB你甲乙", "Retry lost draft")
+		assert(remixCount==1 and not find(host,"mobile-project-create-sheet"), "Retry reopened Remix or creation sheet")
 		assert(languages[2]=="lua", "Retry lost Lua selection")
 		get("mobile-feed-create"):emit("Tapped"); D.sleep(0.1)
 		input=get("mobile-project-create-input")
 		assert(get("remix-input-text").text=="", "Reopen retained old draft")
-		assert(get("mobile-project-create-error").text:find("TypeScript",1,true), "Reopen did not restore default language")
+		expectLanguage("typescript")
 		host:emit("SuspendLocalUI")
 		assert(not input.keyboardEnabled and get("remix-input-placeholder").visible, "Suspension did not blur")
 		get("mobile-project-create-cancel"):emit("Tapped"); D.sleep(0.05)

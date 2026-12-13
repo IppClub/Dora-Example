@@ -15,6 +15,9 @@ struct String : std::string {
  std::string toString() const { return *this; }
 };
 
+#ifdef DORA_TEST_SDL3_IO
+#include <SDL3/SDL_iostream.h>
+#else
 // The focused test compiles the production reader and substitutes only the
 // platform file handle and Content resolver.
 using SDL_RWops = std::ifstream;
@@ -63,21 +66,28 @@ inline size_t SDL_ReadIO(SDL_IOStream* file, void* buffer, size_t count) {
  return SDL_RWread(file, buffer, 1, count);
 }
 
+#endif
+
 inline struct VideoContent {
- SDL_RWops* openReadFile(const String& name) {
+ SDL_IOStream* openReadFile(const String& name) {
+#ifdef DORA_TEST_SDL3_IO
+  return usePackage ? nullptr : SDL_IOFromFile(name.c_str(), "rb");
+#else
   if (usePackage) return nullptr;
   auto file = std::make_unique<SDL_RWops>(name, std::ios::binary);
   return *file ? file.release() : nullptr;
+#endif
  }
  std::pair<OwnArray<uint8_t>, size_t> load(const String& name) {
   if (!usePackage) return {};
-  SDL_RWops file(name, std::ios::binary);
+  std::ifstream file(name, std::ios::binary | std::ios::ate);
   if (!file) return {};
-  const auto size = SDL_RWsize(&file);
+  const auto size = file.tellg();
   if (size <= 0) return {};
   auto bytes = std::make_unique<uint8_t[]>(size);
-  const auto count = SDL_RWread(&file, bytes.get(), 1, static_cast<size_t>(size));
-  return {std::move(bytes), count};
+  file.seekg(0, std::ios::beg);
+  file.read(reinterpret_cast<char*>(bytes.get()), size);
+  return {std::move(bytes), static_cast<size_t>(file.gcount())};
  }
  bool usePackage = false;
 } SharedContent;

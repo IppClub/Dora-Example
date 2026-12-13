@@ -66,9 +66,16 @@ def read_retained(archive_path, layer, metadata, names):
 SDL3_COMMIT = 'cac867d3352bfccf55b714d82ef501fc39309ab1'
 SDL3_ARCHIVE_SHA256 = 'a82921b423f4742cfa84056fc68502b2a0aa7a2014f4b0cbbc83d678b76e3128'
 SDL3_INVENTORY_SHA256 = '2070b396bb64575c6775513de3f5486898ed3324b52df1de49b2e9d4633ea58f'
+# Each reviewed change pins both the upstream input and the altered source.
+SDL3_PATCHED = {
+    'src/video/uikit/SDL_uikitviewcontroller.m': (
+        '54a719b1d7b145f4c42a3d51b8f2fc708e6f0f8ebbb05ca181c4dcab73b163a0',
+        'c2ca8767a80b75959a994adc27a17cf9264454e64ecb327612c81ed956d368e3',
+    ),
+}
 SDL3_LOCAL = {
-    'DORA_SOURCE.md': '03d2a1efa642580c9023bfcba5419797f9d69a74db669f2275b96dc76a6c2a8d',
-    'xmake.lua': '453006ddc997caa3450024dc2b56bb4ff91682fa8e79d0fbe7e9fb0193a7aa65',
+    'DORA_SOURCE.md': '3d6b6778fdcdbf8493cf44264248087839c1c0de23cf9d0c23bebdf14f4cd886',
+    'xmake.lua': 'b886523f256ba62d9e36dd407f4866b14824ed467884cf219a737db48e4dbc0f',
 }
 SDL3_CONFIG = ROOT / 'Projects/xmake/sdl3/linux/SDL_build_config.h'
 SDL3_CONFIG_SHA256 = '9582c2de52b13ebca7dd853d95dc8c4d048ecae08c7a26db07c92072d2ebf6de'
@@ -115,10 +122,17 @@ def verify_sdl3(official_archive, folder=FOLDER, config=SDL3_CONFIG):
             assert name not in files and member.isfile(), 'Duplicate/non-regular SDL archive input'
             original = archive.extractfile(member).read()
             current = (folder / name).read_bytes()
-            assert normalized(original) == normalized(current), 'SDL vendor source differs: ' + name
+            if name in SDL3_PATCHED:
+                expected, patched = SDL3_PATCHED[name]
+                assert sha(normalized(original)) == expected, 'SDL upstream source differs: ' + name
+                assert sha(normalized(current)) == patched, 'SDL vendor source differs: ' + name
+            else:
+                assert normalized(original) == normalized(current), 'SDL vendor source differs: ' + name
             files[name] = {'path': name, 'official_sha256': sha(original), 'vendor_sha256': sha(current)}
     assert files.keys() == upstream, 'Missing SDL archive inputs'
+    assert SDL3_PATCHED.keys() <= upstream, 'Missing patched SDL input'
     return {'passed': True, 'complete': False, 'scope': __doc__, 'retained_upstream_files': len(files),
+            'vendor_modified_files': sorted(SDL3_PATCHED),
             'official': {'commit': SDL3_COMMIT, 'archive_sha256': archive_hash},
             'files': [files[name] for name in sorted(files)], 'local_files': SDL3_LOCAL,
             'linux_config_sha256': SDL3_CONFIG_SHA256, 'inventory_sha256': SDL3_INVENTORY_SHA256,
@@ -235,7 +249,7 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + '\n')
     if SDL3:
-        print(f"PASS: {result['retained_upstream_files']} SDL3 files matched upstream and local build inputs verified")
+        print(f"PASS: {result['retained_upstream_files']} SDL3 files verified, including {len(SDL3_PATCHED)} pinned Dora modification(s)")
     else:
         print('PASS: 1213 retained SDL files and added Linux config reconstructed through both patch layers')
 

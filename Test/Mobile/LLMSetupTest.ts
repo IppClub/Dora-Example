@@ -1,4 +1,5 @@
-import { Content, DB, Node, Path, thread } from "Dora";
+import { Content, DB, Node, Path, sleep, thread } from "Dora";
+import { LLM_PROVIDER_PRESETS } from "Agent/Config/ProviderPresets";
 import { mobileLLMPresets, startMobileLLMManager, startMobileLLMSetup } from "Dev/Mobile/LLMSetup";
 
 const resultPath = Path(Content.writablePath, "dora-mobile-llm-setup.result");
@@ -36,8 +37,14 @@ thread(() => {
 			return node;
 		};
 		if (mobileLLMPresets.some(preset => preset.id === "custom")) throw new Error("custom provider remains in quick setup");
-		const expectedTemplates = ["deepseek", "moonshot", "qwen", "openrouter", "openai", "aihubmix", "siliconflow", "volcengine", "volcengine-coding-plan", "byteplus", "byteplus-coding-plan", "minimax", "minimax-cn", "mimo", "zai", "zai-coding-plan", "ollama", "vllm"];
+		const expectedTemplates = ["deepseek", "atomrouter", "opencode-go", "moonshot", "qwen", "openrouter", "openai", "aihubmix", "siliconflow", "volcengine", "volcengine-coding-plan", "byteplus", "byteplus-coding-plan", "minimax", "minimax-cn", "mimo", "zai", "zai-coding-plan", "ollama", "vllm"];
 		if (mobileLLMPresets.map(item => item.id).join(",") !== expectedTemplates.join(",")) throw new Error("mobile templates do not match Web IDE");
+		// The Web IDE derives its templates from this same provider registry.
+		if (mobileLLMPresets.length !== LLM_PROVIDER_PRESETS.length || mobileLLMPresets.some((item, index) => {
+			const shared = LLM_PROVIDER_PRESETS[index];
+			return item.id !== shared.id || item.url !== shared.url || item.model !== shared.model
+				|| item.contextWindow !== shared.contextWindow || item.customOptions !== shared.customOptions;
+		})) throw new Error("mobile provider settings diverged from the Web IDE registry");
 		if (find(host, "mobile-llm-advanced") || find(host, "mobile-llm-url") || find(host, "mobile-llm-model") || find(host, "mobile-llm-key-visibility")) {
 			throw new Error("advanced controls remain in quick setup");
 		}
@@ -55,6 +62,8 @@ thread(() => {
 		const backupRows = DB.query("select last_insert_rowid()") as unknown[][] | undefined;
 		backupId = backupRows && backupRows.length > 0 ? tonumber(backupRows[0][0]) ?? 0 : 0;
 		if (backupId <= 0) throw new Error("could not create deletion fallback");
+		// Closing the sheet fades it out for 0.16 seconds unless reduced motion is on.
+		for (let i = 0; i < 20 && host.parent !== undefined; i++) sleep(0.025);
 		if (host.parent !== undefined) throw new Error("setup panel remained mounted after save");
 		host = startMobileLLMManager({ selectedId: savedId, onSelected: id => { selectedId = id; } });
 		get(`mobile-llm-config-${savedId}`);
@@ -77,5 +86,5 @@ thread(() => {
 		savedId = 0;
 	}, debug.traceback);
 	cleanup();
-	Content.save(resultPath, ok ? "passed templates=18 sharedInput=1 pasteButton=1 masked=1 persisted=1 listed=1 keyUpdated=1 deleteConfirmed=1 fallback=1 cleanup=1\n" : `failed: ${err}`);
+	Content.save(resultPath, ok ? "passed templates=20 sharedInput=1 pasteButton=1 masked=1 persisted=1 listed=1 keyUpdated=1 deleteConfirmed=1 fallback=1 cleanup=1\n" : `failed: ${err}`);
 });

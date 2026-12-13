@@ -101,3 +101,43 @@ endif()
 add_test(NAME dora_web_video_controls_tests COMMAND dora_web_video_controls_tests)
 set_tests_properties(dora_web_video_controls_tests PROPERTIES TIMEOUT 20)
 set_tests_properties(dora_video_controls_tests PROPERTIES TIMEOUT 30)
+
+# Optional native I/O and audio tests with SDL3 from the engine build.
+set(DORA_SDL3_LIBRARY "" CACHE FILEPATH "Engine-built SDL3 library for native I/O and audio tests")
+if(DORA_SDL3_LIBRARY)
+ add_library(dora_test_sdl3 INTERFACE)
+ target_include_directories(dora_test_sdl3 INTERFACE
+  "${SOURCE}/3rdParty/SDL3/include" "${SOURCE}/3rdParty/SDL3/include/SDL3")
+ target_link_libraries(dora_test_sdl3 INTERFACE "${DORA_SDL3_LIBRARY}" Threads::Threads ${CMAKE_DL_LIBS})
+ if(APPLE)
+  foreach(framework AppKit AudioToolbox AVFoundation Carbon Cocoa CoreAudio CoreFoundation CoreGraphics CoreHaptics
+    CoreMedia CoreVideo ForceFeedback Foundation GameController IOKit Metal QuartzCore Security UniformTypeIdentifiers UserNotifications)
+   target_link_libraries(dora_test_sdl3 INTERFACE "-framework ${framework}")
+  endforeach()
+ endif()
+ foreach(target dora_video_queue_tests dora_video_controls_tests)
+  target_compile_definitions(${target} PRIVATE DORA_TEST_SDL3_IO)
+  target_link_libraries(${target} PRIVATE dora_test_sdl3)
+ endforeach()
+
+ set(LOVE_NODE "${SOURCE}/Love/LoveNode.cpp")
+ extract_source("${LOVE_NODE}" "struct LoveRecordingResource" "\nnamespace\n{" LoveRecordingResource.inc)
+ extract_source("${LOVE_NODE}" "void SDLCALL loveRecordingCallback" "Vec2 transformLovePoint" LoveRecordingCallback.inc)
+ extract_source("${LOVE_NODE}" "std::vector<std::string> LoveNode::getRecordingDeviceNames" "NS_DORA_END" LoveRecordingMethods.inc)
+ add_executable(dora_sdl3_recording_tests SDL3RecordingTests.cpp)
+ target_include_directories(dora_sdl3_recording_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+ target_link_libraries(dora_sdl3_recording_tests PRIVATE dora_test_sdl3)
+ add_test(NAME dora_sdl3_recording_tests COMMAND dora_sdl3_recording_tests)
+ set_tests_properties(dora_sdl3_recording_tests PROPERTIES TIMEOUT 25)
+
+ file(GLOB SOLOUD_CORE CONFIGURE_DEPENDS "${SOLOUD}/core/*.cpp")
+ add_executable(dora_sdl3_audio_tests SDL3AudioTests.cpp ${SOLOUD_CORE}
+  "${SOLOUD}/audiosource/wav/soloud_wavstream.cpp"
+  "${SOLOUD}/audiosource/wav/stb_vorbis.c"
+  "${SOLOUD}/audiosource/wav/dr_impl.cpp")
+ target_compile_definitions(dora_sdl3_audio_tests PRIVATE WITH_SDL2_STATIC DORA_VIDEO_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/Fixtures")
+ target_include_directories(dora_sdl3_audio_tests PRIVATE "${SOLOUD}")
+ target_link_libraries(dora_sdl3_audio_tests PRIVATE dora_test_sdl3)
+ add_test(NAME dora_sdl3_audio_tests COMMAND dora_sdl3_audio_tests)
+ set_tests_properties(dora_sdl3_audio_tests PROPERTIES TIMEOUT 40)
+endif()

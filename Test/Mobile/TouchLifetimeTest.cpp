@@ -30,6 +30,47 @@ void check(bool value, const char* message) {
 	if (!value) throw std::runtime_error(message);
 }
 
+#if SDL_MAJOR_VERSION >= 3
+void runDeviceCase() {
+	bool destroyed = false;
+	Ref<TestNode> owner(new TestNode(destroyed));
+	check(owner->init(), "node init");
+	owner->setTouchEnabled(true);
+	owner->onEnter();
+	NodeTouchHandler handler(owner.get());
+	std::vector<int> began, ended, moved, tapped;
+	auto record = [](std::vector<int>& ids, Event* event) {
+		Touch* touch = nullptr;
+		check(event->get(touch) && touch, "missing touch");
+		ids.push_back(touch->getId());
+	};
+	owner->slot("TapBegan"_slice, [&](Event* e) { record(began, e); });
+	owner->slot("TapMoved"_slice, [&](Event* e) { record(moved, e); });
+	owner->slot("TapEnded"_slice, [&](Event* e) { record(ended, e); });
+	owner->slot("Tapped"_slice, [&](Event* e) { record(tapped, e); });
+	auto send = [&](SDL_EventType type, SDL_TouchID device) {
+		SDL_Event e{};
+		e.tfinger.type = type;
+		e.tfinger.touchID = device;
+		e.tfinger.fingerID = 7;
+		e.tfinger.x = e.tfinger.y = .5f;
+		handler.handle(e);
+	};
+	send(SDL_EVENT_FINGER_DOWN, 1);
+	send(SDL_EVENT_FINGER_DOWN, 2);
+	send(SDL_EVENT_FINGER_CANCELED, 1);
+	send(SDL_EVENT_FINGER_MOTION, 1);
+	send(SDL_EVENT_FINGER_MOTION, 2);
+	send(SDL_EVENT_FINGER_UP, 2);
+	send(SDL_EVENT_FINGER_UP, 1);
+	owner->onExit();
+	owner->cleanup();
+	check(began.size() == 2 && began[0] != began[1], "same finger ID on two devices shared a touch");
+	check(ended == began && moved == std::vector<int>{began[1]} && tapped == moved,
+		"cancellation affected another device or generated a tap");
+}
+#endif
+
 void runCase(const char* action, uint32_t eventType) {
 	bool destroyed = false;
 	Ref<TestNode> owner(new TestNode(destroyed));
@@ -112,7 +153,10 @@ void runCase(const char* action, uint32_t eventType) {
 extern "C" int luaopen_TouchLifetimeTest(lua_State* L) {
 	try {
 #if SDL_MAJOR_VERSION >= 3
-		if (Touch::getSource() & Touch::FromTouch) runCase("cancel", SDL_EVENT_FINGER_CANCELED);
+		if (Touch::getSource() & Touch::FromTouch) {
+			runCase("cancel", SDL_EVENT_FINGER_CANCELED);
+			runDeviceCase();
+		}
 #endif
 		for (int repeat = 0; repeat < 100; ++repeat) {
 			runCase("normal", SDL_EVENT_FINGER_UP);

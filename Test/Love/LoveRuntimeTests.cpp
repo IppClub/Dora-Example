@@ -30,12 +30,17 @@ extern "C"
 #include "lualib.h"
 }
 
+#ifdef DORA_LOVE_BOX2D
+int loveTestOutstandingAllocations();
+#endif
+
 namespace Dora
 {
 
 // LoveRuntime is linked without the rest of the engine in this standalone
 // suite. Supply the two engine integration hooks used during runtime startup.
 void LogInfoThreaded(const std::string &) { }
+void LogWarnThreaded(const std::string &message) { std::cerr << message << '\n'; }
 
 bool dora_open_builtin_modules(lua_State *, std::string &error)
 {
@@ -2554,6 +2559,7 @@ public:
 	std::string mappingString = "03000000mock00000000000000000000,Mock Gamepad,a:b1,leftx:a2,dpup:h0.1,";
 };
 
+#ifndef DORA_LOVE_BOX2D
 class MockPhysics final : public Dora::Love::PhysicsBackend
 {
 public:
@@ -2793,6 +2799,7 @@ public:
 	std::unordered_map<ContactHandle,Contact> contacts;
 };
 
+#endif
 [[noreturn]] void fail(const std::string &message)
 {
 	std::cerr << "FAIL: " << message << std::endl;
@@ -3278,14 +3285,18 @@ int main()
 	MockGraphics officialGraphics;
 	MockSound officialSound;
 	MockAudio officialAudio;
+#ifndef DORA_LOVE_BOX2D
 	MockPhysics officialPhysics;
+#endif
 	officialCompatibilityRuntime.setSystemBackend(&systemBackend);
 	officialCompatibilityRuntime.setFilesystemBackend(&officialFilesystem);
 	officialCompatibilityRuntime.setGraphicsBackend(&officialGraphics);
 	officialCompatibilityRuntime.setImageBackend(&officialGraphics);
 	officialCompatibilityRuntime.setSoundBackend(&officialSound);
 	officialCompatibilityRuntime.setAudioBackend(&officialAudio);
+#ifndef DORA_LOVE_BOX2D
 	officialCompatibilityRuntime.setPhysicsBackend(&officialPhysics);
+#endif
 	officialCompatibilityRuntime.setDefaultFontData(defaultFontData);
 	officialAudio.unavailableSourceSuffixes.insert("sample-no-audio.ogv");
 	require(officialCompatibilityRuntime.open(error), error);
@@ -3327,10 +3338,14 @@ int main()
 	require(std::count_if(officialFilesystem.loadedPaths.begin(), officialFilesystem.loadedPaths.end(),
 		[](const std::string &path) { return path.ends_with(".ogv"); }) >= 6,
 		"official Video fixtures were not loaded through the injected Dora Content backend");
+#ifdef DORA_LOVE_BOX2D
+	require(loveTestOutstandingAllocations() == 0, "official compatibility retained Box2D allocations");
+#else
 	require(officialPhysics.worlds.empty() && officialPhysics.bodies.empty()
 		&& officialPhysics.fixtures.empty() && officialPhysics.joints.empty()
 		&& officialPhysics.shapes.empty(),
 		"official compatibility state retained physics handles after close");
+#endif
 	require(officialGraphics.imagesCreated == officialGraphics.imagesReleased
 		&& officialGraphics.canvasesCreated == officialGraphics.canvasesReleased
 		&& officialGraphics.fontsCreated == officialGraphics.fontsReleased
@@ -3376,12 +3391,16 @@ int main()
 		"open-source Game Timer retained Font handles after close");
 
 	MockGraphics openSourceBreakoutGraphics;
+#ifndef DORA_LOVE_BOX2D
 	MockPhysics openSourceBreakoutPhysics;
+#endif
 	TestFilesystemBackend openSourceBreakoutFilesystem;
 	Dora::Love::LoveRuntime openSourceBreakout;
 	openSourceBreakout.setFilesystemBackend(&openSourceBreakoutFilesystem);
 	openSourceBreakout.setGraphicsBackend(&openSourceBreakoutGraphics);
+#ifndef DORA_LOVE_BOX2D
 	openSourceBreakout.setPhysicsBackend(&openSourceBreakoutPhysics);
+#endif
 	require(openSourceBreakout.open(error), error);
 	require(openSourceBreakout.setSourceRoot(
 		officialFixtureRoot + "/OpenSource/Learn2LoveBreakout", error), error);
@@ -3398,14 +3417,33 @@ int main()
 		"assert(type(package.loaded['entities/ball']) == 'function')\n"
 		"assert(require('state').game_over == false)\n",
 		"@verify-open-source-breakout-boot.lua");
+#ifdef DORA_LOVE_BOX2D
+	execute(openSourceBreakout, R"lua(
+		local world = require("world")
+		assert(world:getBodyCount() == 45)
+		local count = 0
+		for _, body in ipairs(world:getBodies()) do
+			local fixtures = body:getFixtures()
+			assert(#fixtures == 1 and fixtures[1]:getShape())
+			count = count + 1
+			if body:getType() == "kinematic" then paddleBody = body end
+			if body:getType() == "dynamic" then ballBody = body end
+		end
+		assert(count == 45 and paddleBody and ballBody)
+	)lua", "@breakout-physics.lua");
+#else
 	require(openSourceBreakoutPhysics.worlds.size() == 1
 		&& openSourceBreakoutPhysics.bodies.size() == 45
 		&& openSourceBreakoutPhysics.shapes.size() == 45
 		&& openSourceBreakoutPhysics.fixtures.size() == 45,
 		"open-source Breakout did not construct its complete upstream physics scene");
+#endif
 	require(openSourceBreakout.draw(error), error);
 	openSourceBreakout.queueKeyPressed("left", "left");
 	require(openSourceBreakout.update(1.0 / 60.0, error), error);
+#ifdef DORA_LOVE_BOX2D
+	execute(openSourceBreakout, "assert(paddleBody:getLinearVelocity() == -600)", "@breakout-left.lua");
+#else
 	auto paddleBody = openSourceBreakoutPhysics.bodies.end();
 	for (auto body = openSourceBreakoutPhysics.bodies.begin();
 		body != openSourceBreakoutPhysics.bodies.end(); ++body)
@@ -3419,10 +3457,24 @@ int main()
 	require(paddleBody != openSourceBreakoutPhysics.bodies.end()
 		&& paddleBody->second.vx == -600.0f,
 		"open-source Breakout key callback did not drive its kinematic paddle");
+#endif
 	openSourceBreakout.queueKeyReleased("left", "left");
 	require(openSourceBreakout.update(1.0 / 60.0, error), error);
+#ifdef DORA_LOVE_BOX2D
+	// Trigger a real end-contact with the lower boundary instead of relying on
+	// the mock backend to invent a contact on its second step.
+	execute(openSourceBreakout, R"lua(
+		assert(paddleBody:getLinearVelocity() == 0 and not require("state").game_over)
+		ballBody:setPosition(400, 595)
+		ballBody:setLinearVelocity(0, 0)
+	)lua", "@breakout-stop.lua");
+	require(openSourceBreakout.update(1.0 / 60.0, error), error);
+	execute(openSourceBreakout, "assert(#ballBody:getContacts() > 0); ballBody:setPosition(400, 400)", "@breakout-contact.lua");
+	require(openSourceBreakout.update(1.0 / 60.0, error), error);
+#else
 	require(paddleBody->second.vx == 0.0f,
 		"open-source Breakout key release did not stop its kinematic paddle");
+#endif
 	require(openSourceBreakout.draw(error), error);
 	execute(openSourceBreakout,
 		"local state = require('state')\n"
@@ -3440,6 +3492,9 @@ int main()
 	openSourceBreakout.close();
 	require(openSourceBreakout.getAllocationBytes() == 0,
 		"open-source Breakout retained Lua allocations after close");
+#ifdef DORA_LOVE_BOX2D
+	require(loveTestOutstandingAllocations() == 0, "Breakout retained Box2D allocations");
+#else
 	require(openSourceBreakoutPhysics.worlds.empty()
 		&& openSourceBreakoutPhysics.bodies.empty()
 		&& openSourceBreakoutPhysics.shapes.empty()
@@ -3447,6 +3502,7 @@ int main()
 		&& openSourceBreakoutPhysics.contacts.empty(),
 		"open-source Breakout retained physics handles after close");
 
+#endif
 	MockGraphics openSourceDenverGraphics;
 	MockAudio openSourceDenverAudio;
 	TestFilesystemBackend openSourceDenverFilesystem;
@@ -6049,6 +6105,21 @@ int main()
 		&& textGraphics.fontSizes.empty(),
 		"Text Font uservalue or setFont lifecycle did not release backend resources");
 
+#ifdef DORA_LOVE_BOX2D
+	Dora::Love::LoveRuntime firstPhysicsRuntime;
+	Dora::Love::LoveRuntime secondPhysicsRuntime;
+	require(firstPhysicsRuntime.open(error), error);
+	require(secondPhysicsRuntime.open(error), error);
+	execute(firstPhysicsRuntime, readFixture("Box2DPhysics.lua").c_str(), "@Box2DPhysics.lua");
+	execute(secondPhysicsRuntime, "assert(love.physics.getMeter()==30); love.physics.setMeter(12); assert(love.physics.getMeter()==12)", "@physics-second-state.lua");
+	execute(firstPhysicsRuntime, "assert(love.physics.getMeter()==64 and retainedBody:getX()==64)", "@physics-first-state.lua");
+	require(loveTestOutstandingAllocations() > 0, "Box2D lifetime probe did not observe live objects");
+	firstPhysicsRuntime.close();
+	secondPhysicsRuntime.close();
+	require(firstPhysicsRuntime.getAllocationBytes() == 0 && secondPhysicsRuntime.getAllocationBytes() == 0,
+		"physics states retained Lua allocations");
+	require(loveTestOutstandingAllocations() == 0, "physics states retained Box2D allocations");
+#else
 	MockPhysics firstPhysics;
 	MockPhysics secondPhysics;
 	Dora::Love::LoveRuntime firstPhysicsRuntime;
@@ -6188,6 +6259,7 @@ int main()
 		&& retainedPhysics.fixtures.empty() && retainedPhysics.joints.empty(),
 		"physics Love Objects did not retain their native ownership graph or release handles exactly once");
 
+#endif
 	MockGraphics rejectingImageEncoder;
 	rejectingImageEncoder.rejectImageDataEncode = true;
 	Dora::Love::LoveRuntime imageEncodeFailure;

@@ -13,7 +13,7 @@ const webServer = await readFile(join(repo, 'Assets/Script/Dev/WebServer.yue'), 
 const agentPanel = await readFile(join(repo, 'Tools/dora-dora/src/AgentPanel.tsx'), 'utf8');
 const agentComposer = await readFile(join(repo, 'Tools/dora-dora/src/AgentComposer.tsx'), 'utf8');
 const agentStepList = await readFile(join(repo, 'Tools/dora-dora/src/AgentStepList.tsx'), 'utf8');
-const llmConfigDialog = await readFile(join(repo, 'Tools/dora-dora/src/LLMConfigDialog.tsx'), 'utf8');
+const llmConfigDialog = await readFile(join(repo, 'Tools/dora-dora/src/EngineConfigDialog.tsx'), 'utf8');
 const i18n = await readFile(join(repo, 'Tools/dora-dora/src/i18n.ts'), 'utf8');
 const bindingHeader = await readFile(join(repo, 'Tools/tolua++/Dora.h'), 'utf8');
 const doraTypes = await readFile(join(repo, 'Assets/Script/Lib/Dora/en/Dora.d.ts'), 'utf8');
@@ -94,7 +94,10 @@ assert.match(agentPanel, /messageGroups\.currentSummaryMessages/);
 assert.match(agentComposer, /data-agent-new-session="true"/);
 assert.match(agentComposer, /hideContextUsage\?:boolean/);
 assert.match(agentComposer, /dora-hidden-context-usage/);
-assert.match(agentComposer, /justifyContent:'flex-start'/);
+const sharedComposer = await readFile(join(repo, 'Studio/packages/agent-ui/src/AgentComposer.tsx'), 'utf8');
+assert.match(agentComposer, /leadingAction=\{props\.onNewSession[\s\S]*?data-agent-new-session="true"/);
+assert.match(sharedComposer, /justifyContent="space-between"[\s\S]*?\{props\.leadingAction\?\.\(runAction\)\}[\s\S]*?aria-label=\{sendLabel\} onClick=\{\(\)=>submit\(\)\}/,
+	"the new session button precedes the trailing send action");
 assert.doesNotMatch(agentComposer, /pr:compact\?20:23/);
 assert.match(agentComposer, /AddCommentOutlinedIcon/);
 assert.match(agentComposer, /color:Color\.TextSecondary/);
