@@ -80,15 +80,16 @@ log=(out/'run.log').open('wb');logger=subprocess.Popen(adb+['logcat','--pid='+pi
 finished=None;background=None;ime=None
 
 def exercise_ime():
+ dummy_edit=re.compile(r'org\.libsdl\.app\.(?:SDLActivity\$|SDL)?DummyEdit')
  deadline=time.monotonic()+10
  while True:
   evidence=capture(['shell','dumpsys','input_method'])
-  if ('mInputShown=true' in evidence or 'mShowRequested=true' in evidence) and ('org.libsdl.app.SDLActivity$DummyEdit' in evidence or 'org.libsdl.app.DummyEdit' in evidence):break
+  if ('mInputShown=true' in evidence or 'mShowRequested=true' in evidence) and dummy_edit.search(evidence):break
   if time.monotonic()>=deadline:raise RuntimeError('SDL IME did not become active in the controlled focus window')
   time.sleep(.1)
  (out/'input-method-active.txt').write_text(evidence)
  assert ('mInputShown=true' in evidence or 'mShowRequested=true' in evidence), 'Android soft keyboard was not shown'
- assert 'org.libsdl.app.SDLActivity$DummyEdit' in evidence or 'org.libsdl.app.DummyEdit' in evidence, 'SDL DummyEdit is not the served IME view'
+ assert dummy_edit.search(evidence), 'SDL DummyEdit is not the served IME view'
  with (out/'ime-input.log').open('w') as file:run(['shell','input','text','IME42'],stdout=file,stderr=subprocess.STDOUT)
  deadline=time.monotonic()+10
  while time.monotonic()<deadline:

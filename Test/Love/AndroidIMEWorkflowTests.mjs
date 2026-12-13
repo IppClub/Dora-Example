@@ -50,10 +50,12 @@ function adbRun(...args) {
 	return execFileSync(adb, args, {encoding: "utf8", timeout: 10000});
 }
 
+const dummyEdit = /org\.libsdl\.app\.(?:SDL)?DummyEdit/;
+
 function servedView() {
 	const output = adbRun("shell", "dumpsys", "input_method");
 	const lines = output.split("\n").filter(line => line.includes("mServedView="));
-	return lines.find(line => line.includes("org.libsdl.app.DummyEdit"))
+	return lines.find(line => dummyEdit.test(line))
 		?? lines.find(line => line.includes("org.libsdl.app.SDLSurface"))
 		?? lines.join("\n");
 }
@@ -62,7 +64,7 @@ async function waitForServedView(className, timeoutMs) {
 	const deadline = Date.now() + timeoutMs;
 	do {
 		const current = servedView();
-		if (current.includes(className)) return current;
+		if (className.test(current)) return current;
 		await new Promise(resolve => setTimeout(resolve, 50));
 	} while (Date.now() < deadline);
 	throw new Error(`Android input focus did not reach ${className}; current served view: ${servedView()}`);
@@ -95,11 +97,11 @@ try {
 	assert(command.success, `failed to queue Android IME workflow: ${command.message ?? ""}`);
 	initialized = true;
 	await waitForContent(readyFile, 15000, "ready");
-	await waitForServedView("org.libsdl.app.DummyEdit", 5000);
+	await waitForServedView(dummyEdit, 5000);
 
 	adbRun("shell", "input", "keyevent", "KEYCODE_A");
 	await waitForContent(statusFile, 20000, expected);
-	await waitForServedView("org.libsdl.app.SDLSurface", 5000);
+	await waitForServedView(/org\.libsdl\.app\.SDLSurface/, 5000);
 	console.log("LOVE_ANDROID_IME_WORKFLOW_PASS default=true ime=DummyEdit key=single text=a close=SDLSurface");
 } finally {
 	if (initialized) {
