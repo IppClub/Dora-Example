@@ -400,8 +400,18 @@ function assertFixture(image) {
 	assert.ok(nanoVgScissor.count > 3000, `NanoVG scissor fixture is missing: ${JSON.stringify(nanoVgScissor)}`);
 	const physicsStatic = findColor(image, (r, g, b, x, y) => x >= 930 && x <= 1150 && y >= 190 && y <= 245 && r >= 35 && r <= 55 && g >= 60 && g <= 80 && b >= 35 && b <= 55);
 	assert.ok(physicsStatic.count > 3000, `PlayRho static debug fixture is missing: ${JSON.stringify(physicsStatic)}`);
-	const physicsDynamic = findColor(image, (r, g, b, x, y) => x >= 990 && x <= 1090 && y >= 145 && y <= 220 && Math.abs(r - g) <= 3 && Math.abs(g - b) <= 3 && r >= 45 && r <= 60);
+	// DebugDraw uses a different fill while the body is settling. Both states
+	// can appear at capture time, depending on the frame rate after reload.
+	const physicsDynamic = findColor(image, (r, g, b, x, y) => {
+		if (x < 990 || x > 1090 || y < 145 || y > 220) return false;
+		const asleep = Math.abs(r - 51) <= 3 && Math.abs(g - 51) <= 3 && Math.abs(b - 51) <= 3;
+		const awake = Math.abs(r - 70) <= 3 && Math.abs(g - 57) <= 3 && Math.abs(b - 57) <= 3;
+		return asleep || awake;
+	});
 	assert.ok(physicsDynamic.count > 1200, `PlayRho dynamic debug fixture is missing: ${JSON.stringify(physicsDynamic)}`);
+	assert.ok(Math.abs(physicsDynamic.maxX - physicsDynamic.minX + 1 - 40) <= 2
+		&& Math.abs(physicsDynamic.maxY - physicsDynamic.minY + 1 - 40) <= 2,
+		`PlayRho dynamic body bounds changed: ${JSON.stringify(physicsDynamic)}`);
 	const imguiWindow = findColor(image, (r, g, b, x, y) => x >= 15 && x <= 245 && y >= 255 && y <= 425 && Math.abs(r - 51) <= 2 && Math.abs(g - 65) <= 2 && Math.abs(b - 91) <= 2);
 	// Captured after the DPI round-trip/reload: ImGui has baked the title font.
 	assert.ok(imguiWindow.count > 24000, `ImGui window fixture is missing: ${JSON.stringify(imguiWindow)}`);
@@ -774,9 +784,11 @@ try {
 		expression: `({
 			available: typeof DoraWebPlatform?.pickFiles === 'function',
 			shared: DoraWebPlatform === Module.doraWebPlatform,
+			legacyTouchCancel: !Module.SDL3 && Boolean(getEventListeners(Module.canvas).touchcancel?.length),
 			capabilities: DoraWebPlatform.capabilities,
 			state: DoraWebPlatform.state,
 		})`,
+		includeCommandLineAPI: true,
 		returnByValue: true,
 	});
 	assert.equal(platformContract.result.value.available, true, "Dora Web platform API is unavailable");
@@ -806,8 +818,8 @@ try {
 		await new Promise((resolve) => setTimeout(resolve, 25));
 	}
 	assert.ok(consoleMessages.filter((message) => message.includes("Dora Web input key=A pressed=true")).length > keyDownCount, "second Dora key-down was not observed");
-	await cdp.send("Runtime.evaluate", {expression: "window.dispatchEvent(new Event('blur'))"});
 	const keyUpCount = consoleMessages.filter((message) => message.includes("Dora Web input key=A pressed=false")).length;
+	await cdp.send("Runtime.evaluate", {expression: "window.dispatchEvent(new Event('blur'))"});
 	const blurDeadline = Date.now() + 5000;
 	while (consoleMessages.filter((message) => message.includes("Dora Web input key=A pressed=false")).length <= keyUpCount && Date.now() < blurDeadline) {
 		await new Promise((resolve) => setTimeout(resolve, 25));
@@ -815,6 +827,9 @@ try {
 	assert.ok(consoleMessages.filter((message) => message.includes("Dora Web input key=A pressed=false")).length > keyUpCount, "blur did not synthesize Dora key release");
 	const releasedInput = await cdp.send("Runtime.evaluate", {expression: "DoraWebPlatform.state", returnByValue: true});
 	assert.equal(releasedInput.result.value.pressedKeys, 0, `host key state remained pressed after blur: ${JSON.stringify(releasedInput.result.value)}`);
+	// SDL3 ignores gamepad events while the window lacks keyboard focus.
+	// Pair synthetic blur with focus because the active tab never changed.
+	await cdp.send("Runtime.evaluate", {expression: "window.dispatchEvent(new Event('focus'))"});
 
 	const mouseDownCount = consoleMessages.filter((message) => message.includes("Dora Web input mouse-left=true")).length;
 	await cdp.send("Input.dispatchMouseEvent", {type: "mouseMoved", x: 320, y: 240});
@@ -963,7 +978,7 @@ try {
 			__doraGamepadState.timestamp += 100;`,
 	});
 	await new Promise((resolve) => setTimeout(resolve, 50));
-	await cdp.send("Page.bringToFront");
+	await cdp.send("Runtime.evaluate", {expression: "window.dispatchEvent(new Event('focus'))"});
 	const gamepadRepressCount = consoleMessages.filter((message) => message.includes("Dora Web gamepad a=true")).length;
 	await cdp.send("Runtime.evaluate", {
 		expression: `__doraGamepadState.buttons[0] = {pressed: true, touched: true, value: 1};
@@ -1268,11 +1283,13 @@ try {
 		console.log(`[INFO] Browser soak report: ${soakReportPath}`);
 	}
 	const expectedHttpProbeErrors = pageErrors.filter((error) => /status of 418 \(I'm a Teapot\)/.test(error));
+	// The same test checkout runs against both Players. Only the SDL2 backend
+	// calls preventDefault on touchcancel. SDL3 handles pointercancel instead.
 	const expectedTouchCancelErrors = pageErrors.filter((error) => /Ignored attempt to cancel a touchcancel event with cancelable=false/.test(error));
 	const expectedProbeErrors = new Set([...expectedHttpProbeErrors, ...expectedTouchCancelErrors]);
 	const unexpectedPageErrors = pageErrors.filter((error) => !expectedProbeErrors.has(error));
 	assert.equal(expectedHttpProbeErrors.length, 1, `expected exactly one HTTP 418 browser log:\n${pageErrors.join("\n")}`);
-	assert.equal(expectedTouchCancelErrors.length, 1, `expected exactly one touchcancel browser log:\n${pageErrors.join("\n")}`);
+	assert.equal(expectedTouchCancelErrors.length, platformContract.result.value.legacyTouchCancel ? 1 : 0, `unexpected touchcancel browser log count:\n${pageErrors.join("\n")}`);
 	assert.deepEqual(unexpectedPageErrors, [], `browser errors:\n${unexpectedPageErrors.join("\n")}`);
 	const lifecycleWarnings = pageWarnings.filter((warning) => /context lost|too many active WebGL|GL_OUT_OF_MEMORY|out of memory/i.test(warning));
 	assert.deepEqual(lifecycleWarnings, [], `browser lifecycle warnings:\n${lifecycleWarnings.join("\n")}`);
