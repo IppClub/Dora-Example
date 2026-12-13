@@ -385,7 +385,7 @@ def owned_engine_window(pid):
     return Window()
 
 
-def engine_tests(engine, temp):
+def engine_tests(engine, temp, activation_cycles):
     # This harness owns the real GUI's single-instance namespace, so require a
     # free service port before launch rather than touching an existing process.
     import socket
@@ -425,7 +425,8 @@ def engine_tests(engine, temp):
                     assert window.minimized(), 'Linux duplicate launch must leave window activation to the user'
                     print('PASS: Linux duplicate launch leaves the existing minimized window unchanged', flush=True)
                 else:
-                    for attempt in range(5):
+                    for attempt in range(1, activation_cycles + 1):
+                        print(f'Activation cycle {attempt}/{activation_cycles}', flush=True)
                         window.minimize()
                         deadline = time.monotonic() + 5
                         while not window.minimized():
@@ -437,7 +438,7 @@ def engine_tests(engine, temp):
                         while window.minimized() or not window.focused():
                             assert time.monotonic() < deadline, ('engine window did not restore and gain foreground focus', window.describe() if hasattr(window, 'describe') else {'minimized':window.minimized(),'focused':window.focused()})
                             time.sleep(.05)
-                    print('PASS: actual engine window restored and gained foreground focus in five minimize/relaunch cycles', flush=True)
+                    print(f'PASS: actual engine window restored and gained foreground focus in {activation_cycles} minimize/relaunch cycles', flush=True)
             finally:
                 window.close()
         with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
@@ -484,7 +485,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine', type=Path)
     parser.add_argument('--sdl-library', type=Path, help='Native SDL static library for a real minimized-window test')
+    parser.add_argument('--activation-cycles', type=int, default=5,
+                        help='Windows minimize/relaunch cycles with --engine (default: 5)')
     args = parser.parse_args()
+    if args.activation_cycles < 1:
+        parser.error('--activation-cycles must be a positive integer')
     directory = tempfile.mkdtemp(prefix='dora-instance-')
     try:
         temp = Path(directory)
@@ -492,7 +497,7 @@ if __name__ == '__main__':
         if args.sdl_library:
             window_tests(temp, args.sdl_library.resolve(), notifier)
         if args.engine:
-            engine_tests(args.engine.resolve(), temp)
+            engine_tests(args.engine.resolve(), temp, args.activation_cycles)
     finally:
         # Windows may retain an image mapping briefly after process exit.
         deadline = time.monotonic() + 3
