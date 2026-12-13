@@ -39,19 +39,19 @@ int startOutputTest() {
                     SDL_Event down{},up{};
                     const bool mouse=(Dora::Touch::getSource()&Dora::Touch::FromMouse)!=0;
                     if (mouse) {
-                        down.type=SDL_MOUSEBUTTONDOWN;down.button.windowID=window;
-                        down.button.button=SDL_BUTTON_LEFT;down.button.state=SDL_PRESSED;
+                        down.type=SDL_EVENT_MOUSE_BUTTON_DOWN;down.button.windowID=window;
+                        down.button.button=SDL_BUTTON_LEFT;down.button.down=true;
                         down.button.x=int(std::lround(p.x));down.button.y=int(std::lround(p.y));
-                        up=down;up.type=SDL_MOUSEBUTTONUP;up.button.state=SDL_RELEASED;
+                        up=down;up.type=SDL_EVENT_MOUSE_BUTTON_UP;up.button.down=false;
                     } else {
                         // SDL's native mouse-to-touch conversion happens before
                         // SDL_PushEvent. Match that event class on touch-source
                         // platforms instead of injecting mouse events they ignore.
                         const auto win=SharedApplication.getWinSize();
-                        down.type=SDL_FINGERDOWN;down.tfinger.windowID=window;
-                        down.tfinger.touchId=SDL_MOUSE_TOUCHID;down.tfinger.fingerId=1;
+                        down.type=SDL_EVENT_FINGER_DOWN;down.tfinger.windowID=window;
+                        down.tfinger.touchID=SDL_MOUSE_TOUCHID;down.tfinger.fingerID=1;
                         down.tfinger.x=p.x/win.width;down.tfinger.y=p.y/win.height;down.tfinger.pressure=1;
-                        up=down;up.type=SDL_FINGERUP;up.tfinger.pressure=0;
+                        up=down;up.type=SDL_EVENT_FINGER_UP;up.tfinger.pressure=0;
                     }
                     if (SDL_PushEvent(&down)!=1 || SDL_PushEvent(&up)!=1) result=2;
                     fprintf(stderr,"GODOT_OUTPUT_SDL phase=%d x=%.3f y=%.3f kind=%s\n",phase,p.x,p.y,mouse?"mouse":"touch");

@@ -17,7 +17,7 @@ requireText("Source/Basic/Application.h", [
 	"bool hasBackgroundMusic() const;",
 ]);
 requireText("Source/Basic/Application.cpp", [
-	"SDL_AndroidGetActivity()",
+	"SDL_GetAndroidActivity()",
 	'GetMethodID(clazz, "vibrate", "(D)V")',
 	'GetMethodID(clazz, "hasBackgroundMusic", "()Z")',
 ]);

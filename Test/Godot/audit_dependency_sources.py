@@ -158,7 +158,6 @@ def dora_version_evidence(name):
         'bgfx/3rdparty/glslang': ('bgfx/3rdparty/glslang/UPSTREAM.json', None),
         'bgfx/3rdparty/spirv-cross': ('bgfx/3rdparty/spirv-cross/UPSTREAM.json', None),
         'Zip/zlib': ('Zip/zlib/UPSTREAM.json', None),
-        'SDL2': ('SDL2/UPSTREAM.json', None),
         'JoltPhysics': ('JoltPhysics/UPSTREAM.json', None),
         'bimg/3rdparty/astc-encoder': ('bimg/3rdparty/astc-encoder/UPSTREAM.json', None),
         'bimg/3rdparty/tinyexr': ('bimg/3rdparty/tinyexr/UPSTREAM.json', None),
@@ -180,7 +179,7 @@ def inventory():
     for dora, godot, layout in (
         ('ogg', 'libogg', 'ogg'), ('theora', 'libtheora', 'theora'),
         ('vorbis', 'libvorbis', 'vorbis'), ('Zip/zlib', 'zlib', ''),
-        ('JoltPhysics', 'jolt_physics', ''), ('SDL2', 'sdl', 'sdl'),
+        ('JoltPhysics', 'jolt_physics', ''), ('SDL3', 'sdl', 'sdl'),
         ('bgfx/3rdparty/glslang', 'glslang', ''),
         ('bgfx/3rdparty/spirv-cross', 'spirv-cross', ''),
         ('bimg/3rdparty/astc-encoder', 'astcenc', 'astc'),

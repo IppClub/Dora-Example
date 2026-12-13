@@ -879,11 +879,6 @@
       "name": "godot-test-public-c-api"
     },
     {
-      "source": "Tools/Godot/test_sdl_source.py",
-      "path": "Test/Godot/test_sdl_source.py",
-      "name": "godot-test-sdl-source"
-    },
-    {
       "source": "Tools/Godot/test_vendor_provenance.py",
       "path": "Test/Godot/test_vendor_provenance.py",
       "name": "godot-test-vendor-provenance"
@@ -1125,11 +1120,6 @@
       "source": "Tools/Godot/verify_ogg_source.py",
       "path": "Test/Godot/verify_ogg_source.py",
       "name": "godot-verify-ogg-source"
-    },
-    {
-      "source": "Tools/Godot/verify_sdl_source.py",
-      "path": "Test/Godot/verify_sdl_source.py",
-      "name": "godot-verify-sdl-source"
     },
     {
       "source": "Tools/Godot/verify_shader_source.py",
