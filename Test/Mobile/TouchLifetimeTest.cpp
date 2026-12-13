@@ -41,41 +41,41 @@ void runCase(const char* action, uint32_t eventType) {
 			owner->onExit();
 		}
 	};
-	owner->slot("TapFilter"_slice, [&](Event*) { if (eventType == SDL_FINGERDOWN) invalidate(); });
+	owner->slot("TapFilter"_slice, [&](Event*) { if (eventType == SDL_EVENT_FINGER_DOWN) invalidate(); });
 	owner->slot("TapBegan"_slice, [&](Event*) { ++began; });
-	owner->slot("TapMoved"_slice, [&](Event*) { ++moved; if (eventType == SDL_FINGERMOTION) invalidate(); });
-	owner->slot("TapEnded"_slice, [&](Event*) { ++ended; if (eventType == SDL_FINGERUP) invalidate(); });
+	owner->slot("TapMoved"_slice, [&](Event*) { ++moved; if (eventType == SDL_EVENT_FINGER_MOTION) invalidate(); });
+	owner->slot("TapEnded"_slice, [&](Event*) { ++ended; if (eventType == SDL_EVENT_FINGER_UP) invalidate(); });
 	owner->slot("Tapped"_slice, [&](Event*) { ++tapped; });
 	SDL_Event event{};
-	event.type = SDL_FINGERDOWN;
-	event.tfinger.fingerId = 123;
+	event.type = SDL_EVENT_FINGER_DOWN;
+	event.tfinger.fingerID = 123;
 	event.tfinger.x = event.tfinger.y = 0.5f;
 	auto dispatch = [&] {
 		if (Touch::getSource() & Touch::FromTouch) return handler->handle(event);
 		SDL_Event mouse{};
-		mouse.type = event.type == SDL_FINGERDOWN ? SDL_MOUSEBUTTONDOWN
-			: event.type == SDL_FINGERUP ? SDL_MOUSEBUTTONUP : SDL_MOUSEMOTION;
+		mouse.type = event.type == SDL_EVENT_FINGER_DOWN ? SDL_EVENT_MOUSE_BUTTON_DOWN
+			: event.type == SDL_EVENT_FINGER_UP ? SDL_EVENT_MOUSE_BUTTON_UP : SDL_EVENT_MOUSE_MOTION;
 		mouse.button.button = SDL_BUTTON_LEFT;
 		mouse.button.x = mouse.button.y = 100;
 		return handler->handle(mouse);
 	};
 	dispatch();
-	if (eventType == SDL_FINGERMOTION) {
-		event.type = SDL_FINGERMOTION;
+	if (eventType == SDL_EVENT_FINGER_MOTION) {
+		event.type = SDL_EVENT_FINGER_MOTION;
 		event.tfinger.x = 0.8f;
 		dispatch();
 	}
-	event.type = SDL_FINGERUP;
+	event.type = SDL_EVENT_FINGER_UP;
 	dispatch();
 	if (std::string_view(action) == "normal") {
 		check(began == 1 && ended == 1 && tapped == 1, "normal tap order/count");
 	} else {
 		check(tapped == 0, "invalidated node received Tapped");
-		check(began == (eventType == SDL_FINGERDOWN ? 0 : 1), "TapBegan after invalidation");
-		check(ended == (eventType == SDL_FINGERUP ? 1 : 0), "TapEnded after invalidation");
-		check(moved == (eventType == SDL_FINGERMOTION ? 1 : 0), "TapMoved count");
+		check(began == (eventType == SDL_EVENT_FINGER_DOWN ? 0 : 1), "TapBegan after invalidation");
+		check(ended == (eventType == SDL_EVENT_FINGER_UP ? 1 : 0), "TapEnded after invalidation");
+		check(moved == (eventType == SDL_EVENT_FINGER_MOTION ? 1 : 0), "TapMoved count");
 		// Dispatcher may retain the handler while processing more queued SDL events.
-		event.type = SDL_FINGERDOWN;
+		event.type = SDL_EVENT_FINGER_DOWN;
 		check(!dispatch(), "stale handler consumed new touch");
 		if (std::string_view(action) == "destroy") check(destroyed, "target retained between events");
 	}
@@ -86,9 +86,9 @@ void runCase(const char* action, uint32_t eventType) {
 extern "C" int luaopen_TouchLifetimeTest(lua_State* L) {
 	try {
 		for (int repeat = 0; repeat < 100; ++repeat) {
-			runCase("normal", SDL_FINGERUP);
+			runCase("normal", SDL_EVENT_FINGER_UP);
 			for (auto action : {"destroy", "disable", "detach"}) {
-				for (auto type : {SDL_FINGERDOWN, SDL_FINGERMOTION, SDL_FINGERUP}) runCase(action, type);
+				for (auto type : {SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_UP}) runCase(action, type);
 			}
 		}
 		lua_pushstring(L, "PASS: 1000 native SDL touch lifetime cases");

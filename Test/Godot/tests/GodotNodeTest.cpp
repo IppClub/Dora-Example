@@ -47,7 +47,7 @@ void stopGodotTest() {
     // The opt-in acceptance entry owns the SDL loop. Application.shutdown()
     // deliberately only notifies development-mode apps and does not close
     // mobile apps, so it is not a reliable test termination mechanism.
-    SDL_Event quit{};quit.type=SDL_QUIT;
+    SDL_Event quit{};quit.type=SDL_EVENT_QUIT;
     if (SDL_PushEvent(&quit)!=1) result=2;
 }
 using NativeBindingCreate = int (*)();
@@ -314,11 +314,13 @@ extern "C" DORA_GODOT_TEST_EXPORT int dora_godot_node_test_main() {
                 if (!godot->isKeyboardEnabled()) result=2;
                 Dora::Event::send("AppEvent"_slice,std::string("WindowFocusGained"));
                 SDL_Event key{};
-                key.type=SDL_KEYDOWN;
-                key.key.keysym.scancode=SDL_SCANCODE_F9;
-                key.key.keysym.sym=SDLK_F9;
+                key.type=SDL_EVENT_KEY_DOWN;
+                key.key.scancode=SDL_SCANCODE_F9;
+                key.key.key=SDLK_F9;
+                key.key.down=true;
                 if (SDL_PushEvent(&key)!=1) result=2;
-                key.type=SDL_KEYUP;
+                key.type=SDL_EVENT_KEY_UP;
+                key.key.down=false;
                 if (SDL_PushEvent(&key)!=1) result=2;
             }
         }

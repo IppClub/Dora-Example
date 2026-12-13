@@ -225,7 +225,7 @@ def engine_tests(engine, temp, cases=None):
                 elif wedged:
                     assert elapsed >= 3, elapsed
                 assert_ports_free()
-                event = "SDL_QUIT" if mode == "database-event" else sig.name
+                event = "SDL_EVENT_QUIT" if mode == "database-event" else sig.name
                 print(f"engine {mode} {event}: pid={proc.pid}, exit={code}, "
                       f"{elapsed:.3f}s; both ports rebound" +
                       ("; both transactions committed, integrity ok" if pending_db else ""), flush=True)

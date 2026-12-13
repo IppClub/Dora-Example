@@ -28,8 +28,13 @@ for (const event of ["button", "motion"]) {
 }
 assert.match(
 	source,
-	/Touch::FromMouseAndTouch\) == Touch::FromMouseAndTouch && event\.tfinger\.touchId == SDL_MOUSE_TOUCHID/,
-	"Synthetic mouse-generated touch events must remain filtered",
+	/static bool isSyntheticMouseTouch\(const SDL_Event& event\) \{\s*const uint32_t source = Touch::getSource\(\);\s*return \(source & Touch::FromMouseAndTouch\) == Touch::FromMouseAndTouch\s*&& event\.tfinger\.touchID == SDL_MOUSE_TOUCHID;\s*\}/,
+	"Synthetic mouse-generated touch events must remain filtered by SDL3 touchID",
+);
+assert.doesNotMatch(
+	source,
+	/event\.tfinger\.touchId/,
+	"SDL3 touch events must use touchID rather than SDL2 touchId",
 );
 assert.doesNotMatch(
 	source,
@@ -38,8 +43,13 @@ assert.doesNotMatch(
 );
 assert.equal(
 	(source.match(/Touch::FromMouseAndTouch\) == Touch::FromMouseAndTouch && event\./g) ?? []).length,
-	6,
-	"All down, up, and move duplicate guards must require dual-source input",
+	3,
+	"Mouse down, up, and move duplicate guards must require dual-source input",
+);
+assert.equal(
+	(source.match(/if \(isSyntheticMouseTouch\(event\)\) return false;/g) ?? []).length,
+	3,
+	"Finger down, up, and move must use the shared synthetic-touch filter",
 );
 
 console.log("Touch input source contract passed.");
