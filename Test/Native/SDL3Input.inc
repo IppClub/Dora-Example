@@ -18,6 +18,49 @@ struct LocalDispatcher : TouchDispatcher {};
 struct LocalKeyboard : Keyboard {};
 struct LocalController : Controller {};
 
+#if BX_PLATFORM_LINUX
+void testLinuxPointerSources() {
+	auto node = Node::create();
+	node->setTouchEnabled(true);
+	int began = 0, tapped = 0;
+	node->slot("TapBegan"sv, [&](Event*) { ++began; });
+	node->slot("Tapped"sv, [&](Event*) { ++tapped; });
+	node->onEnter();
+	auto mouse = [&](SDL_MouseID id, bool down) {
+		SDL_Event e{};
+		e.button.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+		e.button.which = id;
+		e.button.button = SDL_BUTTON_LEFT;
+		e.button.down = down;
+		node->getTouchHandler()->handle(e);
+	};
+	auto finger = [&](SDL_TouchID id, bool down) {
+		SDL_Event e{};
+		e.tfinger.type = down ? SDL_EVENT_FINGER_DOWN : SDL_EVENT_FINGER_UP;
+		e.tfinger.windowID = 1;
+		e.tfinger.touchID = id;
+		e.tfinger.fingerID = 1;
+		node->getTouchHandler()->handle(e);
+	};
+	// X11 can omit emulated fingers. Wayland can send them before the mouse.
+	mouse(0, true);
+	mouse(0, false);
+	check(began == 1 && tapped == 1, "native mouse click lost");
+	for (bool down : {true, false}) {
+		finger(SDL_MOUSE_TOUCHID, down);
+		mouse(0, down);
+	}
+	check(began == 2 && tapped == 2, "mouse click duplicated by synthetic touch");
+	for (bool down : {true, false}) {
+		mouse(SDL_TOUCH_MOUSEID, down);
+		finger(7, down);
+	}
+	check(began == 3 && tapped == 3, "touch duplicated by synthetic mouse");
+	node->onExit();
+	node->cleanup();
+}
+#endif
+
 struct Recorder : TouchHandler {
 	bool consumeMotion = false;
 	bool consumeGesture = false;
@@ -205,6 +248,9 @@ void testMappings() {
 }
 
 DORA_TEST_ENTRY(SDL3InputCpp) {
+#if BX_PLATFORM_LINUX
+	SDL3InputTests::testLinuxPointerSources();
+#endif
 	SDL3InputTests::testGestures();
 	SDL3InputTests::testKeys();
 	SDL3InputTests::testDelete();

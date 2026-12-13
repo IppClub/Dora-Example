@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const source = fs.readFileSync("Source/Input/TouchDispather.cpp", "utf8");
+const sdl3 = source.includes("SDL_EVENT_FINGER_DOWN");
 
 assert.match(
 	source,
-	/#if BX_PLATFORM_EMSCRIPTEN\s+Touch::FromMouseAndTouch;/,
-	"Web input must accept both real mouse and touch events",
+	sdl3
+		? /#if BX_PLATFORM_EMSCRIPTEN \|\| BX_PLATFORM_LINUX\s+Touch::FromMouseAndTouch;/
+		: /#if BX_PLATFORM_EMSCRIPTEN\s+Touch::FromMouseAndTouch;/,
+	"Web and SDL3 Linux must accept both real mouse and touch events",
 );
 assert.match(
 	source,
@@ -16,7 +19,7 @@ assert.match(
 assert.match(
 	source,
 	/#else\s+Touch::FromTouch;/,
-	"Windows, mobile, and Linux must use SDL's touch input path",
+	"Windows, mobile, and SDL2 Linux must use SDL's touch input path",
 );
 
 for (const event of ["button", "motion"]) {
