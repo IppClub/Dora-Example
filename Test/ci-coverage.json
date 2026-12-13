@@ -37,6 +37,7 @@
     "studio"
   ],
   "addedCases": [
+    "test_xrt_kqueue_timers",
     "test_http_connection_failure",
     "test_http_static_path",
     "test-editor-debounce",
@@ -60,7 +61,6 @@
     "test_project_links"
   ],
   "manualCases": [
-    "test_xrt_kqueue_timers",
     "emoji-label",
     "test_android_resume",
     "test_agent_command_content",
