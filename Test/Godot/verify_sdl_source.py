@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reconstruct the retained SDL2 subset through official, fork and vendor layers.
+"""Verify retained SDL3 upstream sources or reconstruct the SDL2 fork and vendor layers.
 
 Source/notice correspondence only, not full component licensing, ABI or sharing
 acceptance. Upstream code is never executed and vendor files are not changed.
@@ -13,13 +13,15 @@ from godot_paths import ENGINE_ROOT, TEST_REPO, test_path
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path, PurePosixPath
 import subprocess
 import tarfile
 import tempfile
 
 ROOT = ENGINE_ROOT
-FOLDER = ROOT / 'Source/3rdParty/SDL2'
+SDL3 = (ROOT / 'Source/3rdParty/SDL3').is_dir()
+FOLDER = ROOT / 'Source/3rdParty' / ('SDL3' if SDL3 else 'SDL2')
 PINS = {
     'official': ('e924f12a7b33678bc71dc96acf3c44142c72c553',
                  '89eab220f0096d0ebd695d1d678f86fbe0981ba5605fea9e66413c37254f2805'),
@@ -58,7 +60,76 @@ def read_retained(archive_path, layer, metadata, names):
     return result
 
 
-def verify(official_archive, fork_archive, folder=FOLDER):
+# Unlike the two-layer SDL2 import, SDL3 comes directly from one upstream
+# checkout. Pin the selected names separately so omissions cannot pass by
+# comparing only the files that happen to remain in a modified checkout.
+SDL3_COMMIT = 'cac867d3352bfccf55b714d82ef501fc39309ab1'
+SDL3_ARCHIVE_SHA256 = 'a82921b423f4742cfa84056fc68502b2a0aa7a2014f4b0cbbc83d678b76e3128'
+SDL3_INVENTORY_SHA256 = '2070b396bb64575c6775513de3f5486898ed3324b52df1de49b2e9d4633ea58f'
+SDL3_LOCAL = {
+    'DORA_SOURCE.md': '03d2a1efa642580c9023bfcba5419797f9d69a74db669f2275b96dc76a6c2a8d',
+    'xmake.lua': '453006ddc997caa3450024dc2b56bb4ff91682fa8e79d0fbe7e9fb0193a7aa65',
+}
+SDL3_CONFIG = ROOT / 'Projects/xmake/sdl3/linux/SDL_build_config.h'
+SDL3_CONFIG_SHA256 = '9582c2de52b13ebca7dd853d95dc8c4d048ecae08c7a26db07c92072d2ebf6de'
+
+
+def normalized(data):
+    # Preserve exact binary content. Git's text checkouts may change CRLF.
+    return data if b'\0' in data else data.replace(b'\r\n', b'\n')
+
+
+def verify_sdl3(official_archive, folder=FOLDER, config=SDL3_CONFIG):
+    assert not folder.is_symlink(), 'Symlink in SDL source tree'
+    names = set()
+    for directory, dirs, filenames in os.walk(folder, followlinks=False):
+        parent = Path(directory)
+        if parent == folder:
+            dirs[:] = [name for name in dirs if name not in {'.xmake', 'build', 'Lib'}]
+        for name in dirs + filenames:
+            assert not (parent / name).is_symlink(), 'Symlink in SDL source tree'
+        for name in filenames:
+            path = parent / name
+            assert path.is_file(), 'Non-regular SDL source'
+            relative = path.relative_to(folder).as_posix()
+            safe_path(relative)
+            names.add(relative)
+    assert sha('\n'.join(sorted(names)).encode()) == SDL3_INVENTORY_SHA256, 'Retained SDL inventory differs'
+    for name, expected in SDL3_LOCAL.items():
+        assert sha(normalized((folder / name).read_bytes())) == expected, 'SDL local input differs: ' + name
+    assert not config.is_symlink() and sha(normalized(config.read_bytes())) == SDL3_CONFIG_SHA256, 'SDL Linux config differs'
+    declaration = (folder / 'DORA_SOURCE.md').read_text()
+    assert f'Commit: `{SDL3_COMMIT}`' in declaration and 'SDL version: `3.5.0`' in declaration
+    archive_hash = sha(official_archive.read_bytes())
+    assert archive_hash == SDL3_ARCHIVE_SHA256, 'Unrecognized SDL archive: official'
+    upstream = names - SDL3_LOCAL.keys()
+    prefix = 'SDL-' + SDL3_COMMIT + '/'
+    files = {}
+    with tarfile.open(official_archive) as archive:
+        for member in archive:
+            if not member.name.startswith(prefix):
+                continue
+            name = member.name[len(prefix):]
+            if name not in upstream:
+                continue
+            assert name not in files and member.isfile(), 'Duplicate/non-regular SDL archive input'
+            original = archive.extractfile(member).read()
+            current = (folder / name).read_bytes()
+            assert normalized(original) == normalized(current), 'SDL vendor source differs: ' + name
+            files[name] = {'path': name, 'official_sha256': sha(original), 'vendor_sha256': sha(current)}
+    assert files.keys() == upstream, 'Missing SDL archive inputs'
+    return {'passed': True, 'complete': False, 'scope': __doc__, 'retained_upstream_files': len(files),
+            'official': {'commit': SDL3_COMMIT, 'archive_sha256': archive_hash},
+            'files': [files[name] for name in sorted(files)], 'local_files': SDL3_LOCAL,
+            'linux_config_sha256': SDL3_CONFIG_SHA256, 'inventory_sha256': SDL3_INVENTORY_SHA256,
+            'validator_sha256': sha(Path(__file__).read_bytes()),
+            'runtime_execution': False, 'abi_or_sharing_accepted': False}
+
+
+def verify(official_archive, fork_archive=None, folder=FOLDER):
+    if SDL3:
+        assert fork_archive is None, 'SDL3 uses only --official-archive'
+        return verify_sdl3(official_archive, folder)
     record = json.loads((folder / 'UPSTREAM.json').read_text())
     assert record['schema_version'] == 1 and record['declared_version'] == '2.31.0'
     files = record['files']
@@ -79,7 +150,6 @@ def verify(official_archive, fork_archive, folder=FOLDER):
         assert (folder / name).resolve().is_relative_to(folder.resolve()), 'SDL retained path escapes vendor'
     actual = set()
     # Prune artifact trees rather than walking their potentially large contents.
-    import os
     for directory, dirs, filenames in os.walk(folder, followlinks=False):
         parent = Path(directory)
         if parent == folder:
@@ -157,14 +227,17 @@ def verify(official_archive, fork_archive, folder=FOLDER):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--official-archive', type=Path, required=True)
-    parser.add_argument('--fork-archive', type=Path, required=True)
+    parser.add_argument('--fork-archive', type=Path, required=not SDL3, help='SDL2 only')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     assert not args.output.exists(), 'Use a fresh evidence path'
     result = verify(args.official_archive, args.fork_archive)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + '\n')
-    print('PASS: 1213 retained SDL files and added Linux config reconstructed through both patch layers')
+    if SDL3:
+        print(f"PASS: {result['retained_upstream_files']} SDL3 files matched upstream and local build inputs verified")
+    else:
+        print('PASS: 1213 retained SDL files and added Linux config reconstructed through both patch layers')
 
 
 if __name__ == '__main__':

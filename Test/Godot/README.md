@@ -68,3 +68,22 @@ node "$DORA_TEST_REPO/Test/Godot/tests/web/run_pointer_input.cjs" /path/to/playe
 The fixture checks Godot's input events for click filtering, independent mouse
 buttons, modifiers, double-clicks, wheel directions, dragging across node and
 iframe boundaries, recovery from input cancellation, and touch deduplication.
+
+## SDL source correspondence
+
+With both roots set as above, use the unmodified [SDL3 source archive](https://github.com/libsdl-org/SDL/archive/cac867d3352bfccf55b714d82ef501fc39309ab1.tar.gz)
+for the revision in `Source/3rdParty/SDL3/DORA_SOURCE.md`. Use new output
+paths on every run.
+
+```sh
+archive=/path/to/SDL-cac867d3352bfccf55b714d82ef501fc39309ab1.tar.gz
+python3 "$DORA_TEST_REPO/Test/Godot/verify_sdl_source.py" --official-archive "$archive" --output sdl3-sources.json
+python3 "$DORA_TEST_REPO/Test/Godot/test_sdl_source.py" --official-archive "$archive" --output sdl3-controls.json
+```
+
+The verifier compares all 1,755 retained upstream files, allowing CRLF/LF
+differences in text. It checks the inventory and the local provenance, xmake
+and Linux configuration files separately. Review those pins when updating SDL
+or its build inputs. For SDL2 checkouts pass both the official SDL2 archive and
+`--fork-archive` as recorded in `Source/3rdParty/SDL2/UPSTREAM.json` to retain
+the two-stage patch reconstruction checks.
