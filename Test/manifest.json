@@ -531,6 +531,11 @@
       "path": "Test/Engine/test_http_pool.py"
     },
     {
+      "source": "Tools/tests/test_xrt_kqueue_timers.lua",
+      "path": "Test/Engine/test_xrt_kqueue_timers.lua",
+      "runner": "xmake"
+    },
+    {
       "source": "Tools/tests/test_http_connection_failure.py",
       "path": "Test/Engine/test_http_connection_failure.py"
     },

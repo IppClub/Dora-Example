@@ -37,6 +37,7 @@
     "studio"
   ],
   "addedCases": [
+    "test_xrt_kqueue_timers",
     "test_http_connection_failure",
     "test_http_static_path",
     "test-editor-debounce",
