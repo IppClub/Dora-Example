@@ -43,6 +43,26 @@ inline size_t SDL_RWread(SDL_RWops* file, void* buffer, size_t size, size_t coun
  return static_cast<size_t>(file->gcount()) / size;
 }
 
+// SDL3 uses byte counts throughout its IOStream API.
+using SDL_IOStream = SDL_RWops;
+inline constexpr auto SDL_IO_SEEK_SET = RW_SEEK_SET;
+
+inline bool SDL_CloseIO(SDL_IOStream* file) {
+ return SDL_RWclose(file) == 0;
+}
+
+inline int64_t SDL_GetIOSize(SDL_IOStream* file) {
+ return SDL_RWsize(file);
+}
+
+inline int64_t SDL_SeekIO(SDL_IOStream* file, int64_t offset, std::ios::seekdir origin) {
+ return SDL_RWseek(file, offset, origin);
+}
+
+inline size_t SDL_ReadIO(SDL_IOStream* file, void* buffer, size_t count) {
+ return SDL_RWread(file, buffer, 1, count);
+}
+
 inline struct VideoContent {
  SDL_RWops* openReadFile(const String& name) {
   if (usePackage) return nullptr;

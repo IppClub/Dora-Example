@@ -167,7 +167,11 @@ def window_tests(temp, library, notifier):
 #include "SDL.h"
 #include "Source/Basic/GuiInstance.h"
 #include <iostream>
+#if SDL_MAJOR_VERSION >= 3
+#include "SDL_main.h"
+#else
 #include "SDL_syswm.h"
+#endif
 #ifdef __APPLE__
 #import <Cocoa/Cocoa.h>
 #endif
@@ -178,8 +182,13 @@ NATIVE
 ACTIVATE
 int main(int, char** argv) {
     SDL_SetMainReady();
+#if SDL_MAJOR_VERSION >= 3
+    if (!SDL_Init(SDL_INIT_VIDEO)) return 2;
+    auto window = SDL_CreateWindow("Dora single-instance window test", 500, 300, SDL_WINDOW_RESIZABLE);
+#else
     if (SDL_Init(SDL_INIT_VIDEO) != 0) return 2;
     auto window = SDL_CreateWindow("Dora single-instance window test", 50, 50, 500, 300, SDL_WINDOW_RESIZABLE);
+#endif
     if (!window) return 3;
     std::cerr << "Native window driver: " << SDL_GetCurrentVideoDriver() << std::endl;
     auto pump = [] {
@@ -202,7 +211,7 @@ int main(int, char** argv) {
         pump();
     }
     if (!requested) return 6;
-    activateGuiWindow(window, token);
+    activateGuiWindow(window);
     for (int i = 0; i < 300; ++i) {
         pump();
         auto flags = SDL_GetWindowFlags(window);
@@ -214,10 +223,14 @@ int main(int, char** argv) {
         }
     }
 #ifdef __APPLE__
+#if SDL_MAJOR_VERSION >= 3
+    NSWindow* native = (__bridge NSWindow*)SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr);
+#else
     SDL_SysWMinfo info;
     SDL_VERSION(&info.version);
     SDL_GetWindowWMInfo(window, &info);
     NSWindow* native = info.info.cocoa.window;
+#endif
     std::cerr << "native visible=" << [native isVisible] << " mini=" << [native isMiniaturized]
         << " key=" << [native isKeyWindow] << " active=" << [NSApp isActive]
         << " policy=" << [NSApp activationPolicy] << std::endl;
@@ -227,19 +240,24 @@ int main(int, char** argv) {
 }
 '''.replace('ACTIVATE', function).replace('NATIVE', native).replace('@IS_MAC@', '1' if sys.platform == 'darwin' else '0').replace('@IS_WIN@', '1' if os.name == 'nt' else '0').replace('@IS_LINUX@', '1' if sys.platform == 'linux' else '0'))
     compiler = os.environ.get('CXX', 'cl' if os.name == 'nt' else 'c++')
+    sdl3 = ROOT / 'Source/3rdParty/SDL3/include'
+    includes = [sdl3, sdl3/'SDL3'] if (sdl3/'SDL3/SDL.h').is_file() else [ROOT/'Source/3rdParty/SDL2/include']
     if Path(compiler).stem.lower() == 'cl':
         args = [compiler, '/nologo', '/std:c++17', '/EHsc',
                 '/MTd' if library.parent.name.lower() == 'debug' else '/MT', '/I' + str(ROOT),
-                '/I' + str(ROOT / 'Source/3rdParty/SDL2/include'), str(source), str(library),
+                *('/I' + str(path) for path in includes), str(source), str(library),
                 '/Fe:' + str(exe), '/link', 'user32.lib', 'gdi32.lib', 'winmm.lib', 'imm32.lib',
                 'ole32.lib', 'oleaut32.lib', 'version.lib', 'uuid.lib', 'advapi32.lib',
                 'setupapi.lib', 'shell32.lib']
+        if sdl3 in includes:
+            args += ['cfgmgr32.lib', 'dinput8.lib', 'dxguid.lib', 'hid.lib', 'mincore.lib']
     else:
         args = [compiler, '-std=c++17', '-pthread', '-I', str(ROOT),
-                '-I', str(ROOT / 'Source/3rdParty/SDL2/include'), str(source), str(library), '-o', str(exe)]
+                *('-I' + str(path) for path in includes), str(source), str(library), '-o', str(exe)]
         if sys.platform == 'darwin':
             for framework in ('Cocoa', 'Carbon', 'IOKit', 'CoreAudio', 'AudioToolbox', 'CoreVideo',
-                              'ForceFeedback', 'GameController', 'CoreHaptics', 'Metal'):
+                              'ForceFeedback', 'GameController', 'CoreHaptics', 'Metal', 'AVFoundation',
+                              'CoreMedia', 'QuartzCore', 'Security', 'UniformTypeIdentifiers', 'UserNotifications'):
                 args += ['-framework', framework]
         elif sys.platform == 'linux':
             args += ['-ldl', '-lm', '-lrt', '-lX11']

@@ -62,7 +62,7 @@ def mapped_files(folder, layout):
         elif layout == 'sdl':
             if relative.startswith('src/'):
                 relative = relative.removeprefix('src/')
-            elif relative.startswith('include/'):
+            elif relative.startswith('include/') and not relative.startswith('include/SDL3/'):
                 relative = 'include/SDL3/' + relative.removeprefix('include/')
         result[relative] = file
     return result
@@ -82,7 +82,9 @@ def manifest_actions(text):
         body = match[2]
         sources = [json.loads(value) for value in re.findall(r'source\((' + quoted + r')\)', body)]
         language = re.search(r'\{(cflags|cxxflags|asflags|mflags|mxxflags) = \{', body)
-        assert sources and language, target
+        # A target can have an empty platform-specific file list. The total
+        # source count below still rejects any unparsed source declarations.
+        assert language, target
         flags = [json.loads(value) for value in re.findall(r'flag\((' + quoted + r')\)', body)]
         assert flags, target
         for source in sources:
@@ -159,6 +161,7 @@ def dora_version_evidence(name):
         'bgfx/3rdparty/spirv-cross': ('bgfx/3rdparty/spirv-cross/UPSTREAM.json', None),
         'Zip/zlib': ('Zip/zlib/UPSTREAM.json', None),
         'SDL2': ('SDL2/UPSTREAM.json', None),
+        'SDL3': ('SDL3/include/SDL3/SDL_version.h', r'^#define SDL_(?:MAJOR|MINOR|MICRO)_VERSION[ \t]+[0-9]+'),
         'JoltPhysics': ('JoltPhysics/UPSTREAM.json', None),
         'bimg/3rdparty/astc-encoder': ('bimg/3rdparty/astc-encoder/UPSTREAM.json', None),
         'bimg/3rdparty/tinyexr': ('bimg/3rdparty/tinyexr/UPSTREAM.json', None),
@@ -176,11 +179,12 @@ def dora_version_evidence(name):
 def inventory():
     manifests = {name: (ROOT / 'Projects/xmake/godot' / file).read_text() for name, file in MANIFESTS.items()}
     actions = {name: manifest_actions(text) for name, text in manifests.items()}
+    sdl = 'SDL3' if (VENDOR/'SDL3/include/SDL3/SDL.h').is_file() else 'SDL2'
     candidates = []
     for dora, godot, layout in (
         ('ogg', 'libogg', 'ogg'), ('theora', 'libtheora', 'theora'),
         ('vorbis', 'libvorbis', 'vorbis'), ('Zip/zlib', 'zlib', ''),
-        ('JoltPhysics', 'jolt_physics', ''), ('SDL2', 'sdl', 'sdl'),
+        ('JoltPhysics', 'jolt_physics', ''), (sdl, 'sdl', 'sdl'),
         ('bgfx/3rdparty/glslang', 'glslang', ''),
         ('bgfx/3rdparty/spirv-cross', 'spirv-cross', ''),
         ('bimg/3rdparty/astc-encoder', 'astcenc', 'astc'),

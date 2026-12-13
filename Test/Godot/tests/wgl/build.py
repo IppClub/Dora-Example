@@ -31,9 +31,15 @@ for name in ['transport','runtime']:
 if args.dora_objects:
     metadata=(root/'Projects/xmake/engine.lua').read_text().split('local dora_includedirs = {',1)[1].split('}',1)[0]
     includes=['-I'+str(root/name) for name in re.findall(r'rootpath\("([^"]+)"\)',metadata)]
+    defines = ['-DWITH_SDL2_STATIC']
+    sdl3 = root/'Source/3rdParty/SDL3/include'
+    if (sdl3/'SDL3/SDL.h').is_file():
+        # SDL3 include paths are appended to dora_includedirs after the initial list.
+        includes.extend(['-I'+str(sdl3), '-I'+str(sdl3/'SDL3')])
+        defines.extend(['-DWITH_SDL3_STATIC', '-DSDL_STATIC_LIB'])
     for name in ['GodotRuntimeGL','GodotNode','Application']:
         source=root/('Source/Basic/'+name+'.cpp' if name=='Application' else 'Source/Godot/'+name+'.cpp')
-        subprocess.run([args.cxx,'-std=c++20','-O0','-DBX_CONFIG_DEBUG=1','-DSPDLOG_FMT_EXTERNAL','-DNOMINMAX','-DWIN32_LEAN_AND_MEAN','-DDORA_GODOT_NODE_TEST=1','-DWITH_SDL2_STATIC',
+        subprocess.run([args.cxx,'-std=c++20','-O0','-DBX_CONFIG_DEBUG=1','-DSPDLOG_FMT_EXTERNAL','-DNOMINMAX','-DWIN32_LEAN_AND_MEAN','-DDORA_GODOT_NODE_TEST=1',*defines,
             *includes,'-c',str(source),'-o',str(out/(name+'.o'))],check=True)
 report={'compiled':True,'target':'Windows x64','scope':'real WGL transport binary; GPU execution pending','gpu_tested':False,'native_dora_bridge_objects':args.dora_objects}
 (out/'compilation.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report,indent=2))

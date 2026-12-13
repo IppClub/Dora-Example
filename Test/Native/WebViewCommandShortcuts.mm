@@ -1,7 +1,11 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 #include "SDL.h"
+#if SDL_MAJOR_VERSION >= 3
+#include "SDL_main.h"
+#else
 #include "SDL_syswm.h"
+#endif
 #include "WebViewShortcutProduction.inc"
 static void pump(double seconds) {
  NSDate* end=[NSDate dateWithTimeIntervalSinceNow:seconds];
@@ -37,9 +41,17 @@ int main(int argc,char** argv){@autoreleasepool{
  NSPasteboard* clipboard=NSPasteboard.generalPasteboard;NSMutableArray* saved=[NSMutableArray array];
  for(NSPasteboardItem* item in clipboard.pasteboardItems){NSPasteboardItem* copy=[NSPasteboardItem new];for(NSPasteboardType type in item.types){NSData* data=[item dataForType:type];if(data)[copy setData:data forType:type];}[saved addObject:copy];}
  @try {
- SDL_SetMainReady();check(SDL_Init(SDL_INIT_VIDEO)==0,@"SDL video startup");
+ SDL_SetMainReady();
+#if SDL_MAJOR_VERSION >= 3
+ check(SDL_Init(SDL_INIT_VIDEO),@"SDL video startup");
+ SDL_Window* sdl=SDL_CreateWindow("Dora WebView shortcut regression",800,650,0);
+ NSWindow* window=(__bridge NSWindow*)SDL_GetPointerProperty(SDL_GetWindowProperties(sdl),SDL_PROP_WINDOW_COCOA_WINDOW_POINTER,nullptr);
+#else
+ check(SDL_Init(SDL_INIT_VIDEO)==0,@"SDL video startup");
  SDL_Window* sdl=SDL_CreateWindow("Dora WebView shortcut regression",100,100,800,650,SDL_WINDOW_SHOWN);
  SDL_SysWMinfo info{};SDL_VERSION(&info.version);SDL_GetWindowWMInfo(sdl,&info);NSWindow* window=info.info.cocoa.window;
+#endif
+ check(window!=nil,@"native SDL window");
  DoraIDEHost* host=[DoraIDEHost new];host.window=window;host.visible=YES;
  WKWebViewConfiguration* config=[WKWebViewConfiguration new];
  [config.userContentController addScriptMessageHandler:host name:@"doraIDEEdit"];
