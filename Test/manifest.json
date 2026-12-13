@@ -754,6 +754,11 @@
       "path": "Test/Engine/test_gui_single_instance.py"
     },
     {
+      "source": "Tools/tests/test_android_resume.lua",
+      "path": "Test/Engine/test_android_resume.lua",
+      "runner": "xmake"
+    },
+    {
       "source": "Tools/Godot/audit_android_dependency_symbols.py",
       "path": "Test/Godot/audit_android_dependency_symbols.py",
       "name": "godot-audit-android-dependency-symbols"

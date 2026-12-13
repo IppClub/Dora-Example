@@ -30,6 +30,19 @@ with their required arguments and disposable-profile guards preserved. They are
 listed in the CI coverage manifest instead of silently treated as automated CI.
 Fixtures for browser/native HTTP acceptance are under `Engine/fixtures/`.
 
+For Android lifecycle acceptance, open a continuously rendering scene in the
+SDL3 QA app on an unlocked device with ADB enabled. The test presses Home and
+reopens the existing task. Each cycle requires surface removal, the same PID
+and new frames presented on the replacement SurfaceView. This requires a
+device exposing BLAST layer names and SurfaceFlinger latency timestamps.
+
+```sh
+xmake test-suite --repo=/path/to/Dora-Example --case=test_android_resume -- 10
+```
+
+Select a device with `ANDROID_SERIAL`. A second argument may specify a different
+installed Dora application ID using the same MainActivity.
+
 The project-link parser and activation regression runs in Engine Tests. These
 four Lua cases use xmake's Lua environment for process and fixture management.
 Content launches a built Dora executable. Binary metadata and PBR use an already

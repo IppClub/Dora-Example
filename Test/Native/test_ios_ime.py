@@ -28,6 +28,8 @@ def main():
 struct Vec2 { float x, y; };
 struct {
     SDL_Window* getSDLWindow() { return nullptr; }
+    float density = 1.0f;
+    float getDevicePixelRatio() const { return density; }
     template<class F> void invokeInRender(F run) { run(); }
 } SharedApplication;
 SDL_Rect area;
@@ -72,14 +74,17 @@ int main() {
         if (area.x != 24 || area.y != y || area.w <= 0 || area.h != 45 ||
             dy != (y == 720 ? -265 : 0) || shift(0, 0) != 0 || (y == 455 && shift(300, 8) != -8))
             failures |= 1;
-        android::Keyboard::updateIMEPosHint(caret);
-        if (area.x != 24 || area.y != y + 45 || area.w || area.h) failures |= 2;
+        for (float density : {1.0f, 2.0f, 2.625f}) {
+            SharedApplication.density = density;
+            android::Keyboard::updateIMEPosHint(caret);
+            if (area.x != 24 || area.y != y + int(45 * density) || area.w || area.h) failures |= 2;
+        }
         desktop::Keyboard::updateIMEPosHint(caret);
         if (area.x != 24 || area.y != y || area.w || area.h) failures |= 4;
     }
-    if (calls != 9) return 8;
+    if (calls != 15) return 8;
     if (failures) return failures;
-    std::puts("PASS iOS high/edge/low caret, keyboard margin and hide, Android +45, desktop unchanged");
+    std::puts("PASS iOS high/edge/low caret, keyboard margin and hide, Android 45 dp at three densities, desktop unchanged");
 }
 """
     with tempfile.TemporaryDirectory(prefix="dora-ios-ime-") as folder:

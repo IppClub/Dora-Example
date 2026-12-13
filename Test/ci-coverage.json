@@ -61,6 +61,7 @@
   ],
   "manualCases": [
     "emoji-label",
+    "test_android_resume",
     "test_agent_command_content",
     "test_catalog_project_sync",
     "test_catalog_sync_ui",
