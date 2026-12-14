@@ -19,7 +19,7 @@ function workflow.run(statusFile)
 		assert(not node.running, "font LoveNode did not finish within 300 host frames")
 		assert(node.lastError == "", node.lastError)
 		local result = Content:load(Path(saveRoot, "status.txt"))
-		assert(result == "font=pass image=2 truetype=pass bmfont=pass retention=pass data=pass", result or "missing font status")
+		assert(result == "font=pass image=2 truetype=pass bmfont=pass retention=pass data=pass mono=pass filters=pass", result or "missing font status")
 		assert(Content:save(statusFile, result))
 		node:removeFromParent(true)
 		if Content:exist(saveRoot) then assert(Content:remove(saveRoot)) end

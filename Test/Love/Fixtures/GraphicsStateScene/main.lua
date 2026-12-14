@@ -5,6 +5,8 @@ local canvas
 local scratch
 local rendered = false
 local verified = false
+local screenRequested = false
+local screenVerified = false
 
 local function equal(actual, expected, label)
 	assert(actual == expected,
@@ -22,7 +24,7 @@ local function verifyPixel(data, x, y, expected, label)
 		("%s pixel %.3f %.3f %.3f %.3f"):format(label, r, g, b, a))
 end
 
-function love.load()
+local function checkGraphicsState()
 	assert(graphics.isActive())
 	assert(not graphics.isGammaCorrect())
 	local supportedTarget = {sentinel = true}
@@ -112,6 +114,20 @@ function love.load()
 	equal(y, 29, "replaced and sheared transform y")
 	graphics.origin()
 
+	graphics.setScissor(-3.75, -1.25, 12.75, -0.75)
+	local sx, sy, sw, sh = graphics.getScissor()
+	equal(sx, -3, "negative fractional scissor x")
+	equal(sy, -1, "negative fractional scissor y")
+	equal(sw, 12, "fractional scissor width")
+	equal(sh, 0, "fractional scissor height truncated to zero")
+	for _, scissor in ipairs({graphics.setScissor, graphics.intersectScissor}) do
+		assert(not pcall(scissor, 0 / 0, 4, 4, 4), "scissor accepted NaN")
+		assert(not pcall(scissor, 4, math.huge, 4, 4), "scissor accepted infinity")
+		assert(not pcall(scissor, 4, 4, 2147483648, 4), "scissor accepted an out-of-range width")
+		assert(not pcall(scissor, 4, 4, 4, -1.75), "scissor accepted a negative height")
+	end
+	graphics.setScissor()
+
 	scratch = graphics.newCanvas(4, 4)
 	graphics.setCanvas(scratch)
 	graphics.setColor(0, 0, 0, 0)
@@ -146,12 +162,32 @@ function love.load()
 end
 
 function love.draw()
+	if not screenVerified then
+		-- Leave the main surface uncleared to exercise LoveNode's default frame clear.
+		graphics.setColor(1, 0, 0, 0.5)
+		graphics.rectangle("fill", 0, 0, 24, 20)
+		if not screenRequested then
+			graphics.captureScreenshot(function(data)
+				verifyPixel(data, 60, 8, {0, 0, 0, 1}, "untouched main surface")
+				verifyPixel(data, 4, 4, {0.5, 0, 0, 1}, "translucent red on main surface")
+				screenVerified = true
+			end)
+			screenRequested = true
+		end
+		return
+	end
+	if not canvas then
+		return
+	end
 	if not rendered then
 		graphics.setCanvas(canvas)
 		graphics.clear(0, 0, 0, 1)
 		graphics.setColor(1, 0, 0, 1)
-		graphics.setScissor(4, 4, 20, 20)
-		graphics.intersectScissor(12, 0, 20, 16)
+		graphics.setScissor(4.75, 4.75, 20.75, 20.75)
+		graphics.translate(12.75, -0.75)
+		local cornerX, cornerY = graphics.transformPoint(0, 0)
+		graphics.intersectScissor(cornerX, cornerY, 20.75, 16.75)
+		graphics.origin()
 		local x, y, width, height = graphics.getScissor()
 		equal(x, 12, "intersected scissor x")
 		equal(y, 4, "intersected scissor y")
@@ -159,6 +195,9 @@ function love.draw()
 		equal(height, 12, "intersected scissor height")
 		graphics.rectangle("fill", 0, 0, 32, 32)
 		graphics.flushBatch()
+		graphics.setScissor(-2147483624, 18, 2147483647, 2)
+		graphics.setColor(0, 0, 1, 1)
+		graphics.rectangle("fill", 0, 0, 32, 32)
 		graphics.setScissor()
 		graphics.setColor(0, 1, 0, 1)
 		graphics.applyTransform(love.math.newTransform(2, 20))
@@ -173,11 +212,15 @@ function love.draw()
 end
 
 function love.update()
-	if rendered and not verified then
+	if screenVerified and not canvas then
+		checkGraphicsState()
+	elseif rendered and not verified then
 		local data = canvas:newImageData()
 		verifyPixel(data, 13, 5, {1, 0, 0, 1}, "intersected scissor inside")
 		verifyPixel(data, 5, 5, {0, 0, 0, 1}, "intersected scissor left outside")
 		verifyPixel(data, 13, 17, {0, 0, 0, 1}, "intersected scissor bottom outside")
+		verifyPixel(data, 22, 18, {0, 0, 1, 1}, "wide scissor last included column")
+		verifyPixel(data, 23, 18, {0, 0, 0, 1}, "wide scissor first excluded column")
 		verifyPixel(data, 3, 21, {0, 1, 0, 1}, "applied transform draw")
 		verified = true
 		love.event.quit()

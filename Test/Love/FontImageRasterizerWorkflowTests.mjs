@@ -13,7 +13,7 @@ function assert(condition, message) {
 async function post(path, body = {}) {
 	const response = await fetch(`${baseUrl}${path}`, {
 		method: "POST",
-		headers: {"Content-Type": "application/json"},
+		headers: {"Content-Type": "application/json", "Sec-Fetch-Site": "same-origin"},
 		body: JSON.stringify(body),
 	});
 	assert(response.ok, `${path} returned HTTP ${response.status}`);
@@ -46,8 +46,8 @@ try {
 		log: true,
 	});
 	assert(command.success, `failed to queue font workflow: ${command.message ?? ""}`);
-	await waitForContent(statusFile, "font=pass image=2 truetype=pass bmfont=pass retention=pass data=pass");
-	console.log("LOVE_FONT_RASTERIZER_WORKFLOW_PASS image=2 truetype=pass bmfont=pass retention=pass data=pass");
+	await waitForContent(statusFile, "font=pass image=2 truetype=pass bmfont=pass retention=pass data=pass mono=pass filters=pass");
+	console.log("LOVE_FONT_RASTERIZER_WORKFLOW_PASS image=2 truetype=pass bmfont=pass retention=pass data=pass mono=pass filters=pass");
 } finally {
 	await post("/command", {
 		code: `Content\\removeSearchPath ${JSON.stringify(fixtureRoot)}`,

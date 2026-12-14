@@ -1362,10 +1362,9 @@ public:
 		error.clear();
 		return true;
 	}
-	void setScissor(bool enabled, float x, float y, float width, float height) override
+	void setScissor(std::optional<::love::Rect> rect) override
 	{
-		scissorEnabled = enabled;
-		lastScissor = {x, y, width, height};
+		lastScissor = rect;
 		++scissorChanges;
 	}
 	void setColorMask(bool red, bool green, bool blue, bool alpha) override
@@ -1604,8 +1603,7 @@ public:
 	TextureWrap lastImageWrapV = TextureWrap::Clamp;
 	std::string lastBlendMode;
 	std::string lastBlendAlphaMode;
-	bool scissorEnabled = false;
-	std::vector<float> lastScissor;
+	std::optional<::love::Rect> lastScissor;
 	std::array<bool, 4> colorMask = {true, true, true, true};
 	std::string lastDepthCompare = "always";
 	bool depthWrite = false;
@@ -5245,6 +5243,11 @@ int main()
 		"  graphics.setBlendMode('add', 'alphamultiply')\n"
 		"  graphics.setScissor(12, 18, 90, 45)\n"
 		"  local sx, sy, sw, sh = graphics.getScissor(); assert(sx == 12 and sy == 18 and sw == 90 and sh == 45)\n"
+		"  graphics.push('all')\n"
+		"  graphics.setScissor(2147483642, -2147483648, 2147483647, 2147483647)\n"
+		"  graphics.intersectScissor(2147483647, -2, 10, 10)\n"
+		"  sx, sy, sw, sh = graphics.getScissor(); assert(sx == 2147483647 and sy == -2 and sw == 10 and sh == 1)\n"
+		"  graphics.pop()\n"
 		"  local mr, mg, mb, ma = graphics.getColorMask(); assert(mr and mg and mb and ma)\n"
 		"  graphics.setColorMask(true, false, true, false); mr, mg, mb, ma = graphics.getColorMask(); assert(mr and not mg and mb and not ma)\n"
 		"  graphics.setScissor(0, 0, 8, 8); graphics.clear({0.7, 0.6, 0.5, 0.4}, false, false); graphics.setScissor(); graphics.clear(0.7, 0.6, 0.5, 0.4); graphics.setScissor(12, 18, 90, 45)\n"
@@ -5666,12 +5669,10 @@ int main()
 	requireNear(graphics.imageSources[2][2], 32.0f, "full Image source width");
 	require(graphics.blendChanges >= 5 && graphics.lastBlendMode == "multiply"
 		&& graphics.lastBlendAlphaMode == "premultiplied", "blend mode state/restore mismatch");
-	require(graphics.scissorChanges >= 7 && graphics.scissorEnabled && graphics.lastScissor.size() == 4,
+	require(graphics.scissorChanges >= 7 && graphics.lastScissor == ::love::Rect{12, 18, 90, 45},
 		"scissor state/restore mismatch");
 	require(graphics.colorMaskChanges >= 5 && graphics.colorMask == std::array<bool, 4>{true, true, true, true},
 		"color mask state/restore mismatch");
-	requireNear(graphics.lastScissor[0], 12.0f, "restored scissor x");
-	requireNear(graphics.lastScissor[3], 45.0f, "restored scissor height");
 	require(graphics.lastImageFilename.empty(),
 		"upstream Image wrapper bypassed Content decoding through the legacy filename backend");
 	requireNear(graphics.imageMatrix[0], std::cos(0.5f) * 2.0f, "Image matrix a");

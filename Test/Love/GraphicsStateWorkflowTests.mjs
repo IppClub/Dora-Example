@@ -4,7 +4,7 @@ import {fileURLToPath} from "node:url";
 
 const baseUrl = (process.argv[2] ?? "http://127.0.0.1:8866").replace(/\/$/, "");
 const fixtureRoot = fileURLToPath(new URL("./Fixtures/GraphicsStateScene", import.meta.url));
-const expected = "state=pass transform=pass scissor=pass reset=pass capabilities=pass hints=pass";
+const expected = "state=pass transform=pass scissor=pass reset=pass capabilities=pass hints=pass clear=pass";
 
 function assert(condition, message) {
 	if (!condition) throw new Error(message);
@@ -13,7 +13,7 @@ function assert(condition, message) {
 async function post(path, body = {}) {
 	const response = await fetch(`${baseUrl}${path}`, {
 		method: "POST",
-		headers: {"Content-Type": "application/json"},
+		headers: {"Content-Type": "application/json", "Sec-Fetch-Site": "same-origin"},
 		body: JSON.stringify(body),
 	});
 	assert(response.ok, `${path} returned HTTP ${response.status}`);
