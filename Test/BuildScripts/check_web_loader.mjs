@@ -67,6 +67,11 @@ try {
 	const progress = [];
 	assert.deepEqual(Buffer.from(await fetchBytes(compressedFile, (...args) => progress.push(args))), texture);
 	assert.deepEqual(progress.at(-1), [compressed.length, compressed.length]);
+	// Simulate Fetch after HTTP-level gzip: the body is the manifest's
+	// compressed payload, while Content-Length still describes the wire.
+	const headers = {"content-encoding": "gzip", "content-length": String(compressed.length + 28)};
+	globalThis.fetch = async () => new Response(compressed, {headers});
+	assert.deepEqual(Buffer.from(await fetchBytes(compressedFile)), texture);
 	await assert.rejects(fetchBytes({...compressedFile, sha256: "1".repeat(64)}), /SHA-256 mismatch/);
 	await assert.rejects(fetchBytes({...compressedFile, size: texture.length - 1}), /larger than declared/);
 	await assert.rejects(fetchBytes({...compressedFile, encodedSize: compressed.length + 1}), /compressed asset size mismatch/);
