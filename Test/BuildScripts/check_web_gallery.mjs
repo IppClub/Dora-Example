@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import {gunzipSync} from 'node:zlib';
 
 const root = path.resolve(process.argv[2] || 'Docs/static/play');
 function file(relative, base = root) {
@@ -26,8 +27,32 @@ assert.deepEqual(directories('player'), [catalog.player.split('/')[1]], 'gallery
 const playerShell = file('index.html', player).toString();
 assert.ok(playerShell.includes('gallery-player.js'));
 assert.ok(playerShell.includes('id="progress-bar"') && playerShell.includes('doraReportProgress'), 'player shell is missing resource progress UI');
-for (const name of ['gallery-player.js', 'dora-player-runtime.js', 'dora-player-runtime.data', 'audio-worklet.js']) file(name, player);
-assert.ok(WebAssembly.validate(file('dora-player-runtime.wasm', player)), 'invalid player WASM');
+function assetBytes(asset, base) {
+	const encoded = file(asset.url, base);
+	let data = encoded;
+	if (asset.encoding !== undefined) {
+		assert.equal(asset.encoding, 'gzip', asset.path);
+		assert.equal(encoded.length, asset.encodedSize, asset.path);
+		assert.ok(encoded.length < asset.size, asset.path);
+		data = gunzipSync(encoded, {maxOutputLength: asset.size});
+	}
+	assert.equal(data.length, asset.size, `incorrect size for ${asset.path}`);
+	assert.equal(crypto.createHash('sha256').update(data).digest('hex'), asset.sha256, `incorrect hash for ${asset.path}`);
+	return data;
+}
+for (const name of ['gallery-player.js', 'dora-player-runtime.js', 'audio-worklet.js']) file(name, player);
+const engineManifestPath = path.join(player, 'runtime-assets.json');
+if (fs.existsSync(engineManifestPath)) {
+	const runtime = JSON.parse(file('runtime-assets.json', player));
+	assert.equal(runtime.format, 'dora-web-runtime');
+	assert.deepEqual(runtime.files.map(asset => asset.path), ['dora-player-runtime.wasm', 'dora-player-runtime.data']);
+	assert.ok(WebAssembly.validate(assetBytes(runtime.files[0], player)), 'invalid player WASM');
+	assetBytes(runtime.files[1], player);
+	file('asset-reader.js', player);
+} else {
+	file('dora-player-runtime.data', player);
+	assert.ok(WebAssembly.validate(file('dora-player-runtime.wasm', player)), 'invalid player WASM');
+}
 assert.ok(WebAssembly.validate(file('dora-audio-mixer.wasm', player)), 'invalid audio mixer WASM');
 const features = JSON.parse(file('dora-web-features.json', player));
 assert.equal(features.activeProfile, 'dora-preset');
@@ -49,10 +74,24 @@ for (const game of catalog.games) {
 	assert.ok(manifest.files.some(item => item.path === 'init.lua' && item.startup), `missing startup script: ${game.id}`);
 	const base = path.dirname(path.resolve(root, game.manifest));
 	for (const asset of manifest.files) {
-		const data = file(asset.url, base);
-		assert.equal(data.length, asset.size, `${game.id}: incorrect size for ${asset.path}`);
-		assert.equal(crypto.createHash('sha256').update(data).digest('hex'), asset.sha256, `${game.id}: incorrect hash for ${asset.path}`);
+		assetBytes(asset, base);
 		count++;
+	}
+	if (game.sourceManifest) {
+		const source = JSON.parse(file(game.sourceManifest));
+		assert.equal(path.dirname(game.sourceManifest), path.dirname(game.manifest));
+		assert.equal(source.format, manifest.format);
+		assert.equal(source.entry, manifest.entry);
+		assert.deepEqual(source.files.slice(0, manifest.files.length), manifest.files, `${game.id}: runtime files must be shared`);
+		const extras = source.files.slice(manifest.files.length);
+		const paths = new Set(manifest.files.map(asset => asset.path));
+		for (const asset of extras) {
+			assert.ok(!paths.has(asset.path), `duplicate source file: ${asset.path}`);
+			paths.add(asset.path);
+			const data = assetBytes(asset, base);
+			if (asset.path === 'SOURCE.txt') assert.equal(data.toString('utf8').trim(), game.source);
+		}
+		assert.ok(paths.has('SOURCE.txt') && paths.has('LICENSE') && paths.has(game.remix.editorFile), game.id);
 	}
 	if (game.cover) file(game.cover);
 }
