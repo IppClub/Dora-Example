@@ -2259,6 +2259,11 @@
       "runner": "xmake"
     },
     {
+      "source": "Tools/Tests/test_love_message_bridge.lua",
+      "path": "Test/Engine/test_love_message_bridge.lua",
+      "runner": "xmake"
+    },
+    {
       "source": "Tools/Tests/test_agent_binary_metadata.py",
       "path": "Test/Agent/test_agent_binary_metadata.lua",
       "runner": "xmake"

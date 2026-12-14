@@ -76,6 +76,7 @@
     "test_webp_textures_engine",
     "test-agent-input-browser",
     "test_content_read",
+    "test_love_message_bridge",
     "test_agent_binary_metadata",
     "test_base_color_pbr"
   ],
