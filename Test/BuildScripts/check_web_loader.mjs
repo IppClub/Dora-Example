@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { gzipSync } from "node:zlib";
 
 await import(pathToFileURL(path.resolve("Projects/Web/web-loader.js")));
-const { validateManifest, mountStartup, mountSnapshot, mountUserStorage, fetchPath } = globalThis.DoraWebLoader;
+const { validateManifest, mountStartup, mountSnapshot, mountUserStorage, fetchBytes, fetchPath } = globalThis.DoraWebLoader;
 
 const valid = {
 	format: "dora-web-game",
@@ -53,6 +54,28 @@ const lazyData = Buffer.from("lazy");
 const retryData = Buffer.from("retry");
 const staleData = Buffer.from("stale");
 const digest = (data) => crypto.createHash("sha256").update(data).digest("hex");
+const texture = Buffer.from("mock GLB contents ".repeat(128));
+const compressed = gzipSync(texture);
+const compressedManifest = {...valid, files: [{
+	...valid.files[0], size: texture.length, sha256: digest(texture),
+	encoding: "gzip", encodedSize: compressed.length,
+}]};
+const [compressedFile] = validateManifest(compressedManifest, "https://example.test/manifest.json").files;
+const fetchBeforeCompressionTest = globalThis.fetch;
+try {
+	globalThis.fetch = async () => new Response(compressed);
+	const progress = [];
+	assert.deepEqual(Buffer.from(await fetchBytes(compressedFile, (...args) => progress.push(args))), texture);
+	assert.deepEqual(progress.at(-1), [compressed.length, compressed.length]);
+	await assert.rejects(fetchBytes({...compressedFile, sha256: "1".repeat(64)}), /SHA-256 mismatch/);
+	await assert.rejects(fetchBytes({...compressedFile, size: texture.length - 1}), /larger than declared/);
+	await assert.rejects(fetchBytes({...compressedFile, encodedSize: compressed.length + 1}), /compressed asset size mismatch/);
+	assert.throws(() => validateManifest({...compressedManifest, files: [{...compressedFile, encoding: "zip"}]}, "https://example.test/manifest.json"), /encoding is invalid/);
+} finally {
+	globalThis.fetch = fetchBeforeCompressionTest;
+}
+console.log("[INFO] Dora Web gzip transfer and decoded integrity tests passed");
+
 const lazyManifest = {
 	format: "dora-web-game",
 	version: 1,
