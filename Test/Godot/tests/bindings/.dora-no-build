@@ -1,0 +1,4 @@
+# The binding runners substitute project values and stage these files with a wa.mod.
+async_error.wa
+main.wa
+ownership_failure.wa

@@ -1,4 +1,3 @@
-# Dora's strict YueScript build uses the versions under dora-port.
-upstream/src/Game.yue
-upstream/src/Main.yue
-upstream/src/Player.yue
+# The integration test stages the upstream helpers and the Dora port before compiling.
+upstream
+dora-port

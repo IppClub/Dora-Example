@@ -1,0 +1,2 @@
+# The Agent binary metadata runner copies this source to its test project.
+AgentBinaryMetadataTests.ts

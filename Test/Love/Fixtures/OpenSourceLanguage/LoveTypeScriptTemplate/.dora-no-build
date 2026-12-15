@@ -1,2 +1,4 @@
 # The pinned upstream source uses its own npm and TSTL configuration.
 upstream
+# The integration test builds the Dora port in a temporary workspace.
+dora-port

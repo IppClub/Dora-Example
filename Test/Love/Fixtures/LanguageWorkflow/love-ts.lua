@@ -1,4 +1,4 @@
--- [ts]: Dora-Example/Test/Love/Fixtures/LanguageWorkflow/love-ts.ts
+-- [ts]: love-ts.ts
 local ____lualib = require("lualib_bundle") -- 1
 local __TS__StringSlice = ____lualib.__TS__StringSlice -- 1
 local ____exports = {} -- 1
