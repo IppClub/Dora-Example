@@ -1,4 +1,4 @@
--- [ts]: Dora-Example/Test/Love/Fixtures/LanguageWorkflow/fault-ts.ts
+-- [ts]: fault-ts.ts
 local ____exports = {} -- 1
 require("love") -- 1
 love.update = function() -- 3

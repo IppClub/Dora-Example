@@ -1,9 +1,9 @@
 -- [ts]: RemixPreviewTest.ts
 local ____exports = {} -- 1
 local ____Dora = require("Dora") -- 1
-local Path = ____Dora.Path
 local App = ____Dora.App -- 1
 local Content = ____Dora.Content -- 1
+local Path = ____Dora.Path -- 1
 local Size = ____Dora.Size -- 1
 local sleep = ____Dora.sleep -- 1
 local thread = ____Dora.thread -- 1
@@ -14,7 +14,12 @@ App.winSize = Size(390, 844) -- 6
 thread(function() -- 7
 	sleep(0.4) -- 8
 	local host = startMobileRemix({ -- 9
-		entry = {id = "mobile-remix-preview", title = "轨道花园", workDir = Path:getPath(Path:getPath(Content:getFullPath("Test/Mobile"))), fileName = Content:getFullPath("Test/Mobile/FeedPreviewTest.lua")}, -- 10
+		entry = { -- 10
+			id = "mobile-remix-preview", -- 11
+			title = "轨道花园", -- 12
+			workDir = Path:getPath(Path:getPath(Content:getFullPath("Test/Mobile"))), -- 13
+			fileName = Content:getFullPath("Test/Mobile/FeedPreviewTest.lua") -- 14
+		}, -- 14
 		onBack = function() return nil end, -- 16
 		onPlay = function() return nil end -- 17
 	}) -- 17

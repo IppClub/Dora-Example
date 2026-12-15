@@ -1,3 +1,4 @@
+-- [tl]: Example/DragonBonesTL.tl
 
 local DragonBone <const> = require("DragonBone")
 local Label <const> = require("Label")

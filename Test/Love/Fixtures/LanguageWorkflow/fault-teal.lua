@@ -1,4 +1,4 @@
--- [tl]: Dora-Example/Test/Love/Fixtures/LanguageWorkflow/fault-teal.tl
+-- [tl]: fault-teal.tl
 local love = require("love")
 
 love.update = function()

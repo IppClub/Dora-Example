@@ -1,3 +1,4 @@
+-- [tl]: Example/ClipNodeTL.tl
 
 local Vec2 <const> = require("Vec2")
 local DrawNode <const> = require("DrawNode")

@@ -1,3 +1,4 @@
+-- [tl]: Example/CameraTL.tl
 
 local Director <const> = require("Director")
 local Node <const> = require("Node")

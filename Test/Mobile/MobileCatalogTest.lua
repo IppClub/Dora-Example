@@ -1,78 +1,79 @@
-local Content = Dora.Content
-local resultPath = "/tmp/dora-mobile-catalog-sync.result"
-local expect
-expect = function(condition, message)
-	if not condition then
-		return error(message)
-	end
-end
-local run
-run = function()
-	Content:save(resultPath, "stage: success")
-	local progressMessage = ""
-	local successDone = false
-	local successOperation
-	successOperation = function(options)
-		options:onStatus({
-			progress = 0.5,
-			message = "Validating Catalog"
-		})
-		return {
-			addCallbacks = function(self, onSuccess, onFailure)
-				return onSuccess(nil, {
-					success = true
-				})
-			end
-		}
-	end
-	local mobileCatalog = require("Dev.Mobile.MobileCatalog")
-	mobileCatalog.syncMobileCatalog((function(message)
-		progressMessage = message
-	end), (function(success, message)
-		expect(success and message == nil, "successful Catalog sync result mismatch")
-		successDone = true
-	end), successOperation)
-	expect(successDone, "successful Catalog sync callback did not complete")
-	expect(progressMessage == "Validating Catalog", "Catalog progress forwarding mismatch")
-	Content:save(resultPath, "stage: failure")
-	local failureDone = false
-	local failureOperation
-	failureOperation = function(options)
-		return {
-			addCallbacks = function(self, onSuccess, onFailure)
-				return onSuccess(nil, {
-					success = false,
-					message = "offline"
-				})
-			end
-		}
-	end
-	mobileCatalog.syncMobileCatalog((function() end), (function(success, message)
-		expect(not success and message == "offline", "failed Catalog sync result mismatch")
-		failureDone = true
-	end), failureOperation)
-	expect(failureDone, "failed Catalog sync callback did not complete")
-	Content:save(resultPath, "stage: rejection")
-	local rejectedDone = false
-	local rejectedOperation
-	rejectedOperation = function(options)
-		return {
-			addCallbacks = function(self, onSuccess, onFailure)
-				return onFailure(nil, "network exception")
-			end
-		}
-	end
-	mobileCatalog.syncMobileCatalog((function() end), (function(success, message)
-		expect(not success and (message:match("network exception") ~= nil), "rejected Catalog sync result mismatch")
-		rejectedDone = true
-	end), rejectedOperation)
-	return expect(rejectedDone, "rejected Catalog sync callback did not complete")
-end
-local success, err = pcall(run)
-return Content:save(resultPath, (function()
-	if success then
-		return "passed"
-	else
-		return "failed: " .. tostring(err)
-	end
-end)())
+-- [yue]: Test/Mobile/MobileCatalogTest.yue
+local Content = Dora.Content -- 1
+local resultPath = "/tmp/dora-mobile-catalog-sync.result" -- 2
+local expect -- 3
+expect = function(condition, message) -- 3
+	if not condition then -- 3
+		return error(message) -- 3
+	end -- 3
+end -- 3
+local run -- 5
+run = function() -- 5
+	Content:save(resultPath, "stage: success") -- 6
+	local progressMessage = "" -- 7
+	local successDone = false -- 8
+	local successOperation -- 9
+	successOperation = function(options) -- 9
+		options:onStatus({ -- 10
+			progress = 0.5, -- 10
+			message = "Validating Catalog" -- 10
+		}) -- 10
+		return { -- 11
+			addCallbacks = function(self, onSuccess, onFailure) -- 11
+				return onSuccess(nil, { -- 11
+					success = true -- 11
+				}) -- 11
+			end -- 11
+		} -- 11
+	end -- 9
+	local mobileCatalog = require("Dev.Mobile.MobileCatalog") -- 12
+	mobileCatalog.syncMobileCatalog((function(message) -- 13
+		progressMessage = message -- 13
+	end), (function(success, message) -- 13
+		expect(success and message == nil, "successful Catalog sync result mismatch") -- 14
+		successDone = true -- 15
+	end), successOperation) -- 13
+	expect(successDone, "successful Catalog sync callback did not complete") -- 17
+	expect(progressMessage == "Validating Catalog", "Catalog progress forwarding mismatch") -- 18
+	Content:save(resultPath, "stage: failure") -- 20
+	local failureDone = false -- 21
+	local failureOperation -- 22
+	failureOperation = function(options) -- 22
+		return { -- 23
+			addCallbacks = function(self, onSuccess, onFailure) -- 23
+				return onSuccess(nil, { -- 23
+					success = false, -- 23
+					message = "offline" -- 23
+				}) -- 23
+			end -- 23
+		} -- 23
+	end -- 22
+	mobileCatalog.syncMobileCatalog((function() end), (function(success, message) -- 24
+		expect(not success and message == "offline", "failed Catalog sync result mismatch") -- 25
+		failureDone = true -- 26
+	end), failureOperation) -- 24
+	expect(failureDone, "failed Catalog sync callback did not complete") -- 28
+	Content:save(resultPath, "stage: rejection") -- 30
+	local rejectedDone = false -- 31
+	local rejectedOperation -- 32
+	rejectedOperation = function(options) -- 32
+		return { -- 33
+			addCallbacks = function(self, onSuccess, onFailure) -- 33
+				return onFailure(nil, "network exception") -- 33
+			end -- 33
+		} -- 33
+	end -- 32
+	mobileCatalog.syncMobileCatalog((function() end), (function(success, message) -- 34
+		expect(not success and (message:match("network exception") ~= nil), "rejected Catalog sync result mismatch") -- 35
+		rejectedDone = true -- 36
+	end), rejectedOperation) -- 34
+	return expect(rejectedDone, "rejected Catalog sync callback did not complete") -- 38
+end -- 5
+local success, err = pcall(run) -- 40
+return Content:save(resultPath, (function() -- 41
+	if success then -- 41
+		return "passed" -- 41
+	else -- 41
+		return "failed: " .. tostring(err) -- 41
+	end -- 41
+end)()) -- 41

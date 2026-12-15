@@ -1,4 +1,4 @@
--- [tsx]: Dora-Example/Test/Love/Fixtures/LanguageWorkflow/love-tsx.tsx
+-- [tsx]: love-tsx.tsx
 local ____exports = {} -- 1
 require("love") -- 1
 love.draw = function() -- 3

@@ -1,3 +1,4 @@
+-- [tl]: Example/SpriteTL.tl
 
 local Sprite = require("Sprite")
 
