@@ -1,0 +1,4 @@
+# Dora's strict YueScript build uses the versions under dora-port.
+upstream/src/Game.yue
+upstream/src/Main.yue
+upstream/src/Player.yue

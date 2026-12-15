@@ -5,6 +5,7 @@ local __TS__ArrayFilter = ____lualib.__TS__ArrayFilter -- 1
 local __TS__ArrayFind = ____lualib.__TS__ArrayFind -- 1
 local __TS__ArrayMap = ____lualib.__TS__ArrayMap -- 1
 local __TS__ArrayJoin = ____lualib.__TS__ArrayJoin -- 1
+local __TS__ArrayEvery = ____lualib.__TS__ArrayEvery -- 1
 local __TS__ArrayIsArray = ____lualib.__TS__ArrayIsArray -- 1
 local ____exports = {} -- 1
 local Registry = require("Agent.Tool.Registry") -- 2
@@ -23,21 +24,19 @@ function ____exports.runAgentToolRegistryTests() -- 14
 		end -- 21
 	end -- 18
 	local expectedNames = { -- 24
+		"context_handoff", -- 25
 		"read_file", -- 25
 		"edit_file", -- 25
-		"delete_file", -- 25
+		"write_file", -- 25
 		"grep_files", -- 25
-		"glob_files", -- 25
 		"search_dora_doc", -- 25
 		"build", -- 26
-		"fetch_url", -- 26
+		"analyze_image", -- 26
 		"execute_command", -- 26
-		"finish", -- 26
-		"list_sub_agents", -- 26
-		"spawn_sub_agent", -- 26
+		"spawn_agent", -- 26
 		"ask_user" -- 26
 	} -- 26
-	check(#Registry.AGENT_TOOL_DEFINITIONS == #expectedNames, "registry contains 13 tools") -- 28
+	check(#Registry.AGENT_TOOL_DEFINITIONS == #expectedNames, "registry contains 11 tools") -- 28
 	for ____, name in ipairs(expectedNames) do -- 29
 		check( -- 30
 			Registry.isKnownToolName(name), -- 30
@@ -69,19 +68,19 @@ function ____exports.runAgentToolRegistryTests() -- 14
 		) -- 45
 	end -- 44
 	check( -- 47
-		names("main", "code") == "read_file,edit_file,delete_file,grep_files,glob_files,search_dora_doc,build,fetch_url,execute_command,list_sub_agents,spawn_sub_agent", -- 47
+		names("main", "code") == "context_handoff,read_file,edit_file,write_file,grep_files,search_dora_doc,build,analyze_image,execute_command,spawn_agent", -- 47
 		"main code matrix" -- 47
 	) -- 47
 	check( -- 48
-		names("main", "plan") == "read_file,edit_file,delete_file,grep_files,glob_files,search_dora_doc,ask_user", -- 48
+		names("main", "plan") == "context_handoff,read_file,edit_file,write_file,grep_files,search_dora_doc,analyze_image,ask_user", -- 48
 		"main plan matrix" -- 48
 	) -- 48
 	check( -- 49
-		names("sub", "code") == "read_file,edit_file,delete_file,grep_files,glob_files,search_dora_doc,build,fetch_url,execute_command,finish", -- 49
+		names("sub", "code") == "read_file,edit_file,write_file,grep_files,search_dora_doc,build,analyze_image,execute_command", -- 49
 		"sub code matrix" -- 49
 	) -- 49
 	check( -- 50
-		names("sub", "plan") == "read_file,edit_file,delete_file,grep_files,glob_files,search_dora_doc,finish", -- 50
+		names("sub", "plan") == "read_file,edit_file,write_file,grep_files,search_dora_doc,analyze_image", -- 50
 		"sub plan matrix" -- 50
 	) -- 50
 	check( -- 51
@@ -91,138 +90,168 @@ function ____exports.runAgentToolRegistryTests() -- 14
 		) < 0, -- 51
 		"disabled tool removed" -- 51
 	) -- 51
-	check( -- 52
-		table.concat( -- 52
-			__TS__ArrayFilter( -- 52
-				expectedNames, -- 52
-				function(____, name) -- 52
-					local ____opt_3 = Registry.getToolDefinition(name) -- 52
-					return (____opt_3 and ____opt_3.handler) ~= nil -- 52
-				end -- 52
-			), -- 52
-			"," -- 52
-		) == table.concat(expectedNames, ","), -- 52
-		"all tools have one registered handler" -- 52
+	local handled = __TS__ArrayFilter( -- 52
+		expectedNames, -- 52
+		function(____, name) -- 52
+			local ____opt_3 = Registry.getToolDefinition(name) -- 52
+			return (____opt_3 and ____opt_3.handler) ~= nil -- 52
+		end -- 52
 	) -- 52
-	local ____opt_5 = Registry.getToolDefinition("glob_files") -- 52
-	local globValidator = ____opt_5 and ____opt_5.validateInput -- 53
-	local normalizedGlob = globValidator and globValidator({path = "Assets/Script/Lib/Agent", maxEntries = 5}) -- 54
-	check((normalizedGlob and normalizedGlob.success) == true and normalizedGlob.value.path == "Assets/Script/Lib/Agent" and normalizedGlob.value.maxEntries == 5, "semantic validator receives tool input without method self injection") -- 55
-	local parallel = __TS__ArrayFilter( -- 57
-		expectedNames, -- 57
-		function(____, name) return Registry.canRunToolInParallel(name) end -- 57
-	) -- 57
-	check( -- 58
-		table.concat(parallel, ",") == "read_file,grep_files,glob_files,search_dora_doc,list_sub_agents", -- 58
-		"parallel-safe matrix" -- 58
+	check( -- 53
+		table.concat(handled, ",") == table.concat( -- 53
+			__TS__ArrayFilter( -- 53
+				expectedNames, -- 53
+				function(____, name) return name ~= "context_handoff" end -- 53
+			), -- 53
+			"," -- 53
+		), -- 53
+		"every executable registry tool has a handler" -- 53
+	) -- 53
+	local ____opt_5 = Registry.getToolDefinition("grep_files") -- 53
+	local grepValidator = ____opt_5 and ____opt_5.validateInput -- 54
+	local normalizedListing = grepValidator and grepValidator({path = "Assets/Script/Lib/Agent", globs = {"**/*.ts"}, maxEntries = 5}) -- 55
+	check((normalizedListing and normalizedListing.success) == true and normalizedListing.value.path == "Assets/Script/Lib/Agent" and normalizedListing.value.maxEntries == 5 and normalizedListing.value.pattern == nil, "grep_files validator accepts file enumeration") -- 56
+	local parallel = __TS__ArrayFilter( -- 58
+		expectedNames, -- 58
+		function(____, name) return Registry.canRunToolInParallel(name) end -- 58
 	) -- 58
 	check( -- 59
-		#__TS__ArrayFilter( -- 59
-			expectedNames, -- 59
-			function(____, name) return Registry.canPreExecuteTool(name) end -- 59
-		) == 0, -- 59
-		"pre-executable baseline" -- 59
+		table.concat(parallel, ",") == "read_file,grep_files,search_dora_doc", -- 59
+		"parallel-safe matrix" -- 59
 	) -- 59
-	local mainSchemas = Registry.buildDecisionToolSchema("main", 20, {workMode = "code"}) -- 61
-	check(#mainSchemas == 11, "main code function schema count") -- 62
-	local readSchema = __TS__ArrayFind( -- 63
-		mainSchemas, -- 63
-		function(____, item) return item["function"].name == "read_file" end -- 63
-	) -- 63
-	local readParams = readSchema and readSchema["function"].parameters -- 64
-	check( -- 65
-		(readParams and readParams.anyOf) == nil and table.concat(readParams and readParams.required, ",") == "reads", -- 65
-		"read_file model schema requires reads without anyOf" -- 65
-	) -- 65
-	local compiledReadSchema = compileJsonSchema(readParams) -- 66
-	check( -- 67
-		compiledReadSchema.success and not compiledReadSchema.validator:validate({path = "a.ts"}).valid and compiledReadSchema.validator:validate({reads = {{path = "a.ts"}, {path = "b.ts", startLine = -2}}}).valid and not compiledReadSchema.validator:validate({path = "a.ts", reads = {{path = "b.ts"}}}).valid and not compiledReadSchema.validator:validate({}).valid and not compiledReadSchema.validator:validate({reads = {}}).valid, -- 68
-		"read_file model schema accepts reads only and rejects empty input" -- 74
-	) -- 74
-	local ____opt_17 = Registry.getToolDefinition("read_file") -- 74
-	local readValidator = ____opt_17 and ____opt_17.validateInput -- 76
-	local singleRead = readValidator and readValidator({path = "a.ts", startLine = 1, endLine = 2}) -- 77
-	local arrayRead = readValidator and readValidator({reads = {{path = "a.ts"}}}) -- 78
-	local mixedRead = readValidator and readValidator({path = "a.ts", startLine = 2, reads = {{path = "b.ts", startLine = 3}}}) -- 79
-	check((singleRead and singleRead.success) == true and singleRead.value.path == "a.ts", "read_file validator accepts and normalizes the single form") -- 80
-	check((arrayRead and arrayRead.success) == true and arrayRead.value.reads[1].path == "a.ts", "read_file validator accepts and normalizes the batch form") -- 81
-	check( -- 82
-		(mixedRead and mixedRead.success) == true and __TS__ArrayJoin( -- 83
-			__TS__ArrayMap( -- 84
-				mixedRead.value.reads, -- 84
-				function(____, item) return item.path end -- 84
-			), -- 84
-			"," -- 84
-		) == "a.ts,b.ts" and mixedRead.value.path == nil, -- 84
-		"read_file validator prepends the top-level range to batch reads" -- 86
-	) -- 86
-	check( -- 88
-		(readValidator and readValidator({reads = {}}).success) == false and (readValidator and readValidator({path = ""}).success) == false, -- 89
-		"read_file validator requires at least one non-empty form" -- 91
-	) -- 91
-	local ____opt_35 = __TS__ArrayFind( -- 91
-		mainSchemas, -- 93
-		function(____, item) return item["function"].name == "build" end -- 93
-	) -- 93
-	local buildSchema = ____opt_35 and ____opt_35["function"].parameters -- 93
-	local ____opt_37 = Registry.getToolDefinition("build") -- 93
-	local buildValidator = ____opt_37 and ____opt_37.validateInput -- 94
-	check( -- 95
-		(buildSchema and buildSchema.anyOf) == nil and table.concat(buildSchema and buildSchema.required, ",") == "paths", -- 95
-		"build model schema requires paths without anyOf" -- 95
-	) -- 95
-	local compiledBuildSchema = compileJsonSchema(buildSchema) -- 96
-	check( -- 97
-		compiledBuildSchema.success and compiledBuildSchema.validator:validate({paths = {"a.ts", "b.ts"}}).valid and not compiledBuildSchema.validator:validate({path = "a.ts"}).valid and not compiledBuildSchema.validator:validate({path = "a.ts", paths = {"b.ts"}}).valid and not compiledBuildSchema.validator:validate({}).valid and not compiledBuildSchema.validator:validate({paths = {}}).valid, -- 98
-		"build model schema accepts paths only and rejects empty input" -- 104
-	) -- 104
-	local arrayBuild = buildValidator and buildValidator({paths = {"a.ts", "b.ts"}}) -- 106
-	local singleBuild = buildValidator and buildValidator({path = "a.ts"}) -- 107
-	local mixedBuild = buildValidator and buildValidator({path = "a.ts", paths = {"b.ts", "c.ts"}}) -- 108
-	check((arrayBuild and arrayBuild.success) == true and #arrayBuild.value.paths == 2, "build validator accepts ordered targets") -- 109
-	check((singleBuild and singleBuild.success) == true and singleBuild.value.paths[1] == "a.ts" and singleBuild.value.path == nil, "build validator normalizes single path to paths") -- 110
-	check( -- 116
-		(mixedBuild and mixedBuild.success) == true and table.concat(mixedBuild.value.paths, ",") == "a.ts,b.ts,c.ts" and mixedBuild.value.path == nil, -- 117
-		"build validator prepends the top-level path to paths" -- 120
-	) -- 120
-	check( -- 122
-		(buildValidator and buildValidator({paths = {}}).success) == false, -- 123
-		"build validator rejects empty forms" -- 124
-	) -- 124
-	local ____opt_57 = __TS__ArrayFind( -- 124
-		mainSchemas, -- 126
-		function(____, item) return item["function"].name == "edit_file" end -- 126
-	) -- 126
-	local editSchema = ____opt_57 and ____opt_57["function"].parameters -- 126
-	local editProperties = editSchema and editSchema.properties -- 127
-	local editBatchSchema = editProperties and editProperties.edits -- 128
-	check((editBatchSchema and editBatchSchema.minItems) == 1 and editBatchSchema.maxItems == nil, "edit_file batch is non-empty without an artificial upper bound") -- 129
-	local ____opt_65 = Registry.getToolDefinition("edit_file") -- 129
-	local editValidator = ____opt_65 and ____opt_65.validateInput -- 130
-	local legacyEdit = editValidator and editValidator({path = "a.ts", old_str = "a", new_str = "b"}) -- 131
-	local batchEdit = editValidator and editValidator({edits = {{path = "a.ts", old_str = "a", new_str = "b"}, {path = "b.ts", old_str = "", new_str = "x"}}}) -- 132
-	local commonPathBatchEdit = editValidator and editValidator({path = "a.ts", edits = {{old_str = "a", new_str = "b"}, {old_str = "b", new_str = "c"}}}) -- 133
-	local mixedEdit = editValidator and editValidator({path = "a.ts", old_str = "a", new_str = "b", edits = {{path = "b.ts", old_str = "b", new_str = "c"}}}) -- 134
-	local emptyBatchEdit = editValidator and editValidator({edits = {}}) -- 135
-	local commonPathEdits = (commonPathBatchEdit and commonPathBatchEdit.success) == true and commonPathBatchEdit.value.edits or ({}) -- 136
-	check((legacyEdit and legacyEdit.success) == true and (batchEdit and batchEdit.success) == true, "edit_file validator preserves legacy form and accepts batch form") -- 137
-	check(#commonPathEdits == 2 and commonPathEdits[1].path == "a.ts" and commonPathEdits[2].path == "a.ts", "edit_file batch applies top-level default path") -- 138
-	check((mixedEdit and mixedEdit.success) == false and (emptyBatchEdit and emptyBatchEdit.success) == false, "edit_file validator rejects mixed and empty forms") -- 139
-	local ____opt_87 = __TS__ArrayFind( -- 139
-		Registry.buildDecisionToolSchema("main", 20, {workMode = "code"}), -- 141
-		function(____, item) return item["function"].name == "finish" end -- 142
-	) -- 142
-	local mainFinish = ____opt_87 and ____opt_87["function"].parameters -- 141
-	local ____opt_89 = __TS__ArrayFind( -- 141
-		Registry.buildDecisionToolSchema("sub", 20, {workMode = "code"}), -- 143
-		function(____, item) return item["function"].name == "finish" end -- 144
+	check( -- 60
+		#__TS__ArrayFilter( -- 60
+			expectedNames, -- 60
+			function(____, name) return Registry.canPreExecuteTool(name) end -- 60
+		) == 0, -- 60
+		"pre-executable baseline" -- 60
+	) -- 60
+	local mainSchemas = Registry.buildDecisionToolSchema("main", 20, {workMode = "code"}) -- 62
+	check(#mainSchemas == 10, "main code function schema count") -- 63
+	local readSchema = __TS__ArrayFind( -- 64
+		mainSchemas, -- 64
+		function(____, item) return item["function"].name == "read_file" end -- 64
+	) -- 64
+	local readParams = readSchema and readSchema["function"].parameters -- 65
+	check( -- 66
+		(readParams and readParams.anyOf) == nil and table.concat(readParams and readParams.required, ",") == "reads", -- 66
+		"read_file model schema requires reads without anyOf" -- 66
+	) -- 66
+	local compiledReadSchema = compileJsonSchema(readParams) -- 67
+	check( -- 68
+		compiledReadSchema.success and not compiledReadSchema.validator:validate({path = "a.ts"}).valid and compiledReadSchema.validator:validate({reads = {{path = "a.ts"}, {path = "b.ts", startLine = -2}}}).valid and not compiledReadSchema.validator:validate({path = "a.ts", reads = {{path = "b.ts"}}}).valid and not compiledReadSchema.validator:validate({}).valid and not compiledReadSchema.validator:validate({reads = {}}).valid, -- 69
+		"read_file model schema accepts reads only and rejects empty input" -- 75
+	) -- 75
+	local ____opt_17 = Registry.getToolDefinition("read_file") -- 75
+	local readValidator = ____opt_17 and ____opt_17.validateInput -- 77
+	local singleRead = readValidator and readValidator({path = "a.ts", startLine = 1, endLine = 2}) -- 78
+	local arrayRead = readValidator and readValidator({reads = {{path = "a.ts"}}}) -- 79
+	local mixedRead = readValidator and readValidator({path = "a.ts", startLine = 2, reads = {{path = "b.ts", startLine = 3}}}) -- 80
+	check((singleRead and singleRead.success) == true and singleRead.value.path == "a.ts", "read_file validator accepts and normalizes the single form") -- 81
+	check((arrayRead and arrayRead.success) == true and arrayRead.value.reads[1].path == "a.ts", "read_file validator accepts and normalizes the batch form") -- 82
+	check( -- 83
+		(mixedRead and mixedRead.success) == true and __TS__ArrayJoin( -- 84
+			__TS__ArrayMap( -- 85
+				mixedRead.value.reads, -- 85
+				function(____, item) return item.path end -- 85
+			), -- 85
+			"," -- 85
+		) == "a.ts,b.ts" and mixedRead.value.path == nil, -- 85
+		"read_file validator prepends the top-level range to batch reads" -- 87
+	) -- 87
+	check( -- 89
+		(readValidator and readValidator({reads = {}}).success) == false and (readValidator and readValidator({path = ""}).success) == false, -- 90
+		"read_file validator requires at least one non-empty form" -- 92
+	) -- 92
+	local ____opt_35 = __TS__ArrayFind( -- 92
+		mainSchemas, -- 94
+		function(____, item) return item["function"].name == "build" end -- 94
+	) -- 94
+	local buildSchema = ____opt_35 and ____opt_35["function"].parameters -- 94
+	local ____opt_37 = Registry.getToolDefinition("build") -- 94
+	local buildValidator = ____opt_37 and ____opt_37.validateInput -- 95
+	check( -- 96
+		(buildSchema and buildSchema.anyOf) == nil and table.concat(buildSchema and buildSchema.required, ",") == "paths", -- 96
+		"build model schema requires paths without anyOf" -- 96
+	) -- 96
+	local compiledBuildSchema = compileJsonSchema(buildSchema) -- 97
+	check( -- 98
+		compiledBuildSchema.success and compiledBuildSchema.validator:validate({paths = {"a.ts", "b.ts"}}).valid and not compiledBuildSchema.validator:validate({path = "a.ts"}).valid and not compiledBuildSchema.validator:validate({path = "a.ts", paths = {"b.ts"}}).valid and not compiledBuildSchema.validator:validate({}).valid and not compiledBuildSchema.validator:validate({paths = {}}).valid, -- 99
+		"build model schema accepts paths only and rejects empty input" -- 105
+	) -- 105
+	local arrayBuild = buildValidator and buildValidator({paths = {"a.ts", "b.ts"}}) -- 107
+	local singleBuild = buildValidator and buildValidator({path = "a.ts"}) -- 108
+	local mixedBuild = buildValidator and buildValidator({path = "a.ts", paths = {"b.ts", "c.ts"}}) -- 109
+	check((arrayBuild and arrayBuild.success) == true and #arrayBuild.value.paths == 2, "build validator accepts ordered targets") -- 110
+	check((singleBuild and singleBuild.success) == true and singleBuild.value.paths[1] == "a.ts" and singleBuild.value.path == nil, "build validator normalizes single path to paths") -- 111
+	check( -- 117
+		(mixedBuild and mixedBuild.success) == true and table.concat(mixedBuild.value.paths, ",") == "a.ts,b.ts,c.ts" and mixedBuild.value.path == nil, -- 118
+		"build validator prepends the top-level path to paths" -- 121
+	) -- 121
+	check( -- 123
+		(buildValidator and buildValidator({paths = {}}).success) == false, -- 124
+		"build validator rejects empty forms" -- 125
+	) -- 125
+	local ____opt_57 = __TS__ArrayFind( -- 125
+		mainSchemas, -- 127
+		function(____, item) return item["function"].name == "edit_file" end -- 127
+	) -- 127
+	local editSchema = ____opt_57 and ____opt_57["function"].parameters -- 127
+	local editProperties = editSchema and editSchema.properties -- 128
+	local editBatchSchema = editProperties and editProperties.edits -- 129
+	check((editBatchSchema and editBatchSchema.minItems) == 1 and editBatchSchema.maxItems == nil, "edit_file batch is non-empty without an artificial upper bound") -- 130
+	local ____opt_65 = Registry.getToolDefinition("edit_file") -- 130
+	local editValidator = ____opt_65 and ____opt_65.validateInput -- 131
+	local legacyEdit = editValidator and editValidator({path = "a.ts", old_str = "a", new_str = "b"}) -- 132
+	local batchEdit = editValidator and editValidator({edits = {{path = "a.ts", old_str = "a", new_str = "b"}, {path = "b.ts", old_str = "y", new_str = "x"}}}) -- 133
+	local commonPathBatchEdit = editValidator and editValidator({path = "a.ts", edits = {{old_str = "a", new_str = "b"}, {old_str = "b", new_str = "c"}}}) -- 134
+	local mixedEdit = editValidator and editValidator({path = "a.ts", old_str = "a", new_str = "b", edits = {{path = "b.ts", old_str = "b", new_str = "c"}}}) -- 135
+	local emptyBatchEdit = editValidator and editValidator({edits = {}}) -- 136
+	local commonPathEdits = (commonPathBatchEdit and commonPathBatchEdit.success) == true and commonPathBatchEdit.value.edits or ({}) -- 137
+	check((legacyEdit and legacyEdit.success) == true and (batchEdit and batchEdit.success) == true, "edit_file validator preserves legacy form and accepts batch form") -- 138
+	check(#commonPathEdits == 2 and commonPathEdits[1].path == "a.ts" and commonPathEdits[2].path == "a.ts", "edit_file batch applies top-level default path") -- 139
+	check((mixedEdit and mixedEdit.success) == false and (emptyBatchEdit and emptyBatchEdit.success) == false, "edit_file validator rejects mixed and empty forms") -- 140
+	local deleteEdit = editValidator and editValidator({path = "old.ts", delete = true}) -- 142
+	check((deleteEdit and deleteEdit.success) == true and deleteEdit.value.path == "old.ts" and deleteEdit.value.delete == true, "edit_file validator accepts explicit deletion") -- 143
+	check( -- 144
+		(editValidator and editValidator({path = "a.ts", delete = true, new_str = "b"}).success) == false, -- 144
+		"edit_file validator rejects mixed deletion and edit" -- 144
 	) -- 144
-	local subFinish = ____opt_89 and ____opt_89["function"].parameters -- 143
-	check(mainFinish == nil, "finish is hidden from main agents") -- 145
-	check( -- 146
-		__TS__ArrayIsArray(subFinish and subFinish.required) and table.concat(subFinish and subFinish.required, ",") == "message,outcome,validation,knownIssues,assumptions,learningCandidates", -- 146
-		"sub finish strict requirements" -- 146
-	) -- 146
-	return {success = #failures == 0, passed = passed, total = total, failures = failures} -- 148
+	check( -- 145
+		(editValidator and editValidator({path = "a.ts", old_str = "", new_str = "b"}).success) == false, -- 145
+		"edit_file requires a non-empty anchor" -- 145
+	) -- 145
+	local ____opt_95 = Registry.getToolDefinition("write_file") -- 145
+	local writeValidator = ____opt_95 and ____opt_95.validateInput -- 146
+	local emptyWrite = writeValidator and writeValidator({path = "empty.ts", new_str = ""}) -- 147
+	check((emptyWrite and emptyWrite.success) == true and emptyWrite.value.new_str == "", "write_file accepts complete file contents including empty files") -- 148
+	local subSchemas = Registry.buildDecisionToolSchema("sub", 20, {workMode = "code"}) -- 150
+	check( -- 151
+		__TS__ArrayEvery( -- 151
+			mainSchemas, -- 151
+			function(____, item) return item["function"].name ~= "finish" end -- 151
+		) and __TS__ArrayEvery( -- 151
+			subSchemas, -- 151
+			function(____, item) return item["function"].name ~= "finish" end -- 151
+		), -- 151
+		"tool schemas omit the retired finish tool" -- 151
+	) -- 151
+	local ____opt_101 = __TS__ArrayFind( -- 151
+		mainSchemas, -- 152
+		function(____, item) return item["function"].name == "context_handoff" end -- 152
+	) -- 152
+	local mainHandoff = ____opt_101 and ____opt_101["function"].parameters -- 152
+	check( -- 153
+		__TS__ArrayEvery( -- 153
+			subSchemas, -- 153
+			function(____, item) return item["function"].name ~= "context_handoff" end -- 153
+		), -- 153
+		"context checkpoint is main-agent only" -- 153
+	) -- 153
+	check( -- 154
+		__TS__ArrayIsArray(mainHandoff and mainHandoff.required) and table.concat(mainHandoff and mainHandoff.required, ",") == "goal_constraints,progress_evidence,open_work_next_action", -- 154
+		"context handoff requires a complete checkpoint" -- 154
+	) -- 154
+	return {success = #failures == 0, passed = passed, total = total, failures = failures} -- 156
 end -- 14
 return ____exports -- 14

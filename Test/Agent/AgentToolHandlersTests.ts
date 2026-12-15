@@ -47,15 +47,13 @@ export async function runAgentToolHandlersTests(workDir: string, runNestedComman
 	};
 	const schemaContext = { searchDoraDocLimitMax: 20 };
 	const migrated: AgentToolName[] = [
-		"read_file", "grep_files", "glob_files", "search_dora_doc",
-		"build", "fetch_url", "execute_command", "edit_file", "delete_file",
-		"ask_user", "spawn_sub_agent", "list_sub_agents",
-		"finish",
+		"read_file", "grep_files", "search_dora_doc", "build", "analyze_image",
+		"execute_command", "edit_file", "write_file", "ask_user", "spawn_agent",
 	];
 	for (const name of migrated) {
 		check(getToolDefinition(name)?.handler !== undefined, `${name} has registered handler`);
 	}
-	check(migrated.length === 13, "all registered tools have handlers");
+	check(migrated.length === 10, "all executable registry tools have handlers");
 
 	const read = await executeRegisteredAgentTool({
 		tool: "read_file",
@@ -116,12 +114,12 @@ export async function runAgentToolHandlersTests(workDir: string, runNestedComman
 	check(sanitizedResults[0].historyContentTruncated === true, "read_file batch history truncates each successful result");
 
 	const glob = await executeRegisteredAgentTool({
-		tool: "glob_files",
+		tool: "grep_files",
 		input: { path: "Test/Agent", globs: ["**/*.ts"], maxEntries: 5 },
 		context,
 		schemaContext,
 	});
-	check(glob.output.success === true && Array.isArray(glob.output.files), "glob_files returns file list");
+	check(glob.output.success === true && Array.isArray(glob.output.files), "grep_files without a pattern returns a file list");
 
 	const grep = await executeRegisteredAgentTool({
 		tool: "grep_files",
@@ -185,13 +183,13 @@ export async function runAgentToolHandlersTests(workDir: string, runNestedComman
 		&& batchBuild.output.succeededBuildCount === 2,
 		"build runs ordered targets and returns per-target results"
 	);
-	const rejectedFetch = await executeRegisteredAgentTool({
+	const retiredFetch = await executeRegisteredAgentTool({
 		tool: "fetch_url",
-		input: { url: "ftp://example.invalid/file", target: ".agent/invalid-fetch" },
+		input: {},
 		context,
 		schemaContext,
 	});
-	check(rejectedFetch.output.success === false, "fetch_url preserves controlled rejection");
+	check(retiredFetch.output.code === "UNKNOWN_TOOL", "executor rejects a retired tool");
 
 	if (runNestedCommandTests) {
 		context.workflow.failedTestNeedsBuild = true;
@@ -211,7 +209,7 @@ export async function runAgentToolHandlersTests(workDir: string, runNestedComman
 			context,
 			schemaContext,
 		});
-		check(commandFail.output.success === true, "execute_command returns output containing failed marker");
+		check(commandFail.output.success === false && commandFail.output.code === "TEST_FAILED", "execute_command surfaces a failed Lua test");
 		check(isTrue(context.workflow.failedTestNeedsBuild) && !isTrue(context.workflow.failedTestHasSourceEdit), "Lua failed marker sets deterministic failure state");
 	}
 
@@ -219,14 +217,15 @@ export async function runAgentToolHandlersTests(workDir: string, runNestedComman
 	check(createdTask.success === true, "create isolated checkpoint task");
 	if (createdTask.success) {
 		context.taskId = createdTask.taskId;
-		const testPath = `.agent/r5-runtime-${os.time()}.tmp`;
+		const runId = `${createdTask.taskId}-${os.time()}`;
+		const testPath = `.agent/r5-runtime-${runId}.tmp`;
 		const create = await executeRegisteredAgentTool({
-			tool: "edit_file",
-			input: { path: testPath, old_str: "", new_str: "alpha\nbeta\n" },
+			tool: "write_file",
+			input: { path: testPath, new_str: "alpha\nbeta\n" },
 			context,
 			schemaContext,
 		});
-		check(create.output.success === true && create.output.mode === "create" && typeof create.output.checkpointId === "number", "edit_file creates checkpointed file");
+		check(create.output.success === true && create.output.mode === "create" && typeof create.output.checkpointId === "number", "write_file creates checkpointed file");
 		const replace = await executeRegisteredAgentTool({
 			tool: "edit_file",
 			input: { path: testPath, old_str: "beta", new_str: "gamma" },
@@ -235,14 +234,17 @@ export async function runAgentToolHandlersTests(workDir: string, runNestedComman
 		});
 		const readEdited = Tools.readFileRaw(workDir, testPath);
 		check(replace.output.success === true && replace.output.mode === "replace" && readEdited.success && readEdited.content.indexOf("gamma") >= 0, "edit_file replaces exact text");
-		const batchPathA = `.agent/r5-batch-a-${os.time()}.tmp`;
-		const batchPathB = `.agent/r5-batch-b-${os.time()}.tmp`;
+		const batchPathA = `.agent/r5-batch-a-${runId}.tmp`;
+		const batchPathB = `.agent/r5-batch-b-${runId}.tmp`;
+		const seededA = Content.save(Path(workDir, batchPathA), "seed A\none\n");
+		const seededB = Content.save(Path(workDir, batchPathB), "seed B\n");
+		check(seededA && seededB, "prepare files for batch anchor edits");
 		const batch = await executeRegisteredAgentTool({
 			tool: "edit_file",
 			input: {
 				edits: [
-					{ path: batchPathA, old_str: "", new_str: "alpha\none\n" },
-					{ path: batchPathB, old_str: "", new_str: "beta\n" },
+					{ path: batchPathA, old_str: "seed A", new_str: "alpha" },
+					{ path: batchPathB, old_str: "seed B", new_str: "beta" },
 					{ path: batchPathA, old_str: "alpha", new_str: "ALPHA" },
 					{ path: batchPathA, old_str: "one", new_str: "ONE" },
 				],
@@ -303,43 +305,53 @@ export async function runAgentToolHandlersTests(workDir: string, runNestedComman
 			&& preservedB.success && preservedB.content === "beta\n",
 			"edit_file batch retains successful replacements when another entry fails"
 		);
-		const planBatchPath = `.agent/plan/r5-batch-${os.time()}.tmp`;
-		const deniedPlanBatchPath = `.agent/r5-plan-denied-${os.time()}.tmp`;
+		const planBatchPath = `.agent/plan/r5-batch-${runId}.tmp`;
+		const deniedPlanBatchPath = `.agent/r5-plan-denied-${runId}.tmp`;
+		const seededPlan = await executeRegisteredAgentTool({
+			tool: "write_file",
+			input: { path: planBatchPath, new_str: "plan draft" },
+			context: { ...context, workMode: "plan" },
+			schemaContext,
+		});
+		check(seededPlan.output.success === true, "prepare editable Plan document");
 		const planBatch = await executeRegisteredAgentTool({
 			tool: "edit_file",
 			input: {
 				edits: [
-					{ path: planBatchPath, old_str: "", new_str: "plan" },
-					{ path: deniedPlanBatchPath, old_str: "", new_str: "denied" },
+					{ path: planBatchPath, old_str: "draft", new_str: "ready" },
+					{ path: deniedPlanBatchPath, old_str: "draft", new_str: "denied" },
 				],
 			},
 			context: { ...context, workMode: "plan" },
 			schemaContext,
 		});
+		const planFile = Tools.readFileRaw(workDir, planBatchPath);
+		const planResults = planBatch.output.results as Record<string, unknown>[] | undefined;
 		check(
 			planBatch.output.success === true
 			&& planBatch.output.partial === true
-			&& Tools.readFileRaw(workDir, planBatchPath).success
+			&& planFile.success && planFile.content === "plan ready"
+			&& planResults?.[1].code === "PLAN_PATH_DENIED"
 			&& !Tools.readFileRaw(workDir, deniedPlanBatchPath).success,
 			"edit_file Plan batch commits allowed entries and skips denied paths"
 		);
 		for (const batchPath of [batchPathA, batchPathB, planBatchPath]) {
 			const cleanup = await executeRegisteredAgentTool({
-				tool: "delete_file",
-				input: { target_file: batchPath },
+				tool: "edit_file",
+				input: { path: batchPath, delete: true },
 				context: batchPath === planBatchPath ? { ...context, workMode: "plan" } : context,
 				schemaContext,
 			});
 			check(cleanup.output.success === true, `clean batch test file ${batchPath}`);
 		}
 		const remove = await executeRegisteredAgentTool({
-			tool: "delete_file",
-			input: { target_file: testPath },
+			tool: "edit_file",
+			input: { path: testPath, delete: true },
 			context,
 			schemaContext,
 		});
-		check(remove.output.success === true && remove.output.mode === "delete" && typeof remove.output.checkpointId === "number", "delete_file creates checkpoint and removes file");
-		check(!Tools.readFileRaw(workDir, testPath).success, "delete_file removed isolated test file");
+		check(remove.output.success === true && remove.output.mode === "delete" && typeof remove.output.checkpointId === "number", "edit_file deletion creates a checkpoint and removes the file");
+		check(!Tools.readFileRaw(workDir, testPath).success, "edit_file removed isolated test file");
 		check(isTrue(context.workflow.unbuiltEdits) && (context.workflow.editsSinceBuild ?? 0) === 12, "file side effects count only successful batch operations");
 		Tools.setTaskStatus(createdTask.taskId, "DONE");
 	}
@@ -361,22 +373,6 @@ export async function runAgentToolHandlersTests(workDir: string, runNestedComman
 	check(ask.output.success === true && ask.control?.waitForUser === true && ask.control.questionnaireId === 77, "ask_user publishes structured wait control");
 	check(publishedStep === context.step && context.workflow.waitingQuestionnaireId === 77, "ask_user updates waiting workflow state");
 
-	let inheritedDisabled: AgentToolName[] = [];
-	context.disabledAgentTools = ["fetch_url"];
-	context.services.spawnSubAgent = async request => {
-		inheritedDisabled = request.disabledAgentTools ?? [];
-		return { success: true, sessionId: 11, taskId: 12, title: request.title };
-	};
-	const spawn = await executeRegisteredAgentTool({
-		tool: "spawn_sub_agent",
-		input: { title: "Worker", prompt: "Do bounded work", filesHint: ["a.ts"] },
-		context,
-		schemaContext,
-	});
-	check(spawn.output.success === true && spawn.control?.spawnedSubAgent === true && context.workflow.hasSpawnedSubAgentThisTask === true, "spawn_sub_agent returns asynchronous control");
-	check(inheritedDisabled.join(",") === "fetch_url", "spawn_sub_agent inherits disabled tools");
-
-	context.disabledAgentTools = [];
 	context.services.listSubAgents = async request => ({
 		success: true,
 		rootSessionId: request.sessionId,
@@ -388,34 +384,34 @@ export async function runAgentToolHandlersTests(workDir: string, runNestedComman
 		sessions: [],
 	});
 	const listed = await executeRegisteredAgentTool({
-		tool: "list_sub_agents",
+		tool: "spawn_agent",
 		input: { status: "running", limit: 3, offset: 0 },
 		context,
 		schemaContext,
 	});
-	check(listed.output.success === true && listed.output.status === "running" && listed.output.limit === 3, "list_sub_agents uses restricted service");
+	check(listed.output.success === true && listed.output.status === "running" && listed.output.limit === 3, "spawn_agent listing uses the restricted service");
 
-	const finished = await executeRegisteredAgentTool({
-		tool: "finish",
-		input: {
-			message: "Done",
-			outcome: "partial",
-			validation: [{ kind: "build", result: "passed", evidence: ["24 files"] }],
-			knownIssues: ["manual not run"],
-			assumptions: [],
-			learningCandidates: [],
-		},
-		context: { ...context, role: "sub" },
+	let inheritedDisabled: AgentToolName[] = [];
+	context.disabledAgentTools = ["analyze_image"];
+	context.services.spawnSubAgent = async request => {
+		inheritedDisabled = request.disabledAgentTools ?? [];
+		return { success: true, sessionId: 11, taskId: 12, title: request.title };
+	};
+	const spawn = await executeRegisteredAgentTool({
+		tool: "spawn_agent",
+		input: { title: "Worker", prompt: "Do bounded work", filesHint: ["a.ts"] },
+		context,
 		schemaContext,
 	});
-	check(finished.output.success === true && finished.output.message === "Done" && finished.output.concludeTask === undefined, "finish output does not expose internal control");
-	check(
-		finished.control?.concludeTask === true
-		&& finished.control.finalMessage === "Done"
-		&& finished.control.completion?.outcome === "partial",
-		"finish returns structured completion control"
-	);
-	check(finished.control?.completion?.budgetExhausted === false, "sub-agent finish has no exhausted budget marker");
+	check(spawn.output.success === true && spawn.control?.spawnedSubAgent === true && context.workflow.hasSpawnedSubAgentThisTask === true, "spawn_agent dispatch returns asynchronous control");
+	check(inheritedDisabled.join(",") === "analyze_image", "spawn_agent inherits disabled tools");
+	const repeatedListing = await executeRegisteredAgentTool({
+		tool: "spawn_agent",
+		input: { status: "running" },
+		context,
+		schemaContext,
+	});
+	check(repeatedListing.output.success === false && typeof repeatedListing.output.message === "string" && repeatedListing.output.message.indexOf("asynchronously") >= 0, "spawn_agent rejects polling after dispatch");
 
 	return { success: failures.length === 0, passed, total, failures };
 }

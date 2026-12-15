@@ -77,7 +77,7 @@ function runPhase(count: number): Sample {
 	const models: Model3D.Type[] = [];
 	for (let index = 0; index < count; index += 1) {
 		const model = Model3D(file);
-		if (!model) fail(`${count}_instance_${index}_failed`);
+		if (model === undefined) fail(`${count}_instance_${index}_failed`);
 		const x = (index % side - (side - 1) * 0.5) * spacing;
 		const y = (math.floor(index / side) - (side - 1) * 0.5) * spacing;
 		model.position = Vec3(x, y, 0);

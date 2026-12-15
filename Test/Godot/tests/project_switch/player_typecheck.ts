@@ -1,4 +1,4 @@
-import Player = require('GodotPlayer');
+import * as Player from 'GodotPlayer';
 import {Node} from 'Dora';
 const player=Player(Node());
 player.switchAsync('game', {buffers:3}, (ok,game,error) => {

@@ -2264,6 +2264,16 @@
       "runner": "xmake"
     },
     {
+      "source": "Tools/Tests/test_ts_compiler_modules.lua",
+      "path": "Test/Engine/test_ts_compiler_modules.lua",
+      "runner": "xmake"
+    },
+    {
+      "source": "Tools/Tests/test_ts_compiler_modules_native.lua",
+      "path": "Test/Engine/test_ts_compiler_modules_native.lua",
+      "runner": "xmake"
+    },
+    {
       "source": "Tools/Tests/test_agent_binary_metadata.py",
       "path": "Test/Agent/test_agent_binary_metadata.lua",
       "runner": "xmake"

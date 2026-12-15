@@ -1,0 +1,2 @@
+# The PBR regression runner stages this source alongside a generated configuration.
+BaseColorPbr.ts

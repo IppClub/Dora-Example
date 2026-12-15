@@ -230,7 +230,7 @@ function loadCaseNow(index: number) {
 	yaw = 0;
 	cameraDistance = 0;
 	cameraHeight = 0;
-	if (!currentModel) {
+	if (currentModel === undefined) {
 		loadState = "Failed";
 		print(`PBRViewer failed to load ${item.file}`);
 		return;

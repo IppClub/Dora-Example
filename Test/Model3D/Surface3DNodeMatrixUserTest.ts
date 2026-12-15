@@ -510,8 +510,8 @@ const scenarios: Scenario[] = [
 
 const content = Node();
 content.size = logicalSize;
-const surface = Surface3D(content, Size(4.8, 3.0), Size(640, 400))!;
-if (!surface) error("Surface3D creation failed");
+const surface = Surface3D(content, Size(4.8, 3.0), Size(640, 400))
+	?? error("Surface3D creation failed");
 surface.position = Vec3(0, 1.35, 0);
 view.addChild(surface);
 

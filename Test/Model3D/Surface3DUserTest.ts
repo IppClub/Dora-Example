@@ -70,8 +70,8 @@ const content = Node();
 content.size = Size(128, 88);
 content.addChild(makePanel());
 
-const surface = Surface3D(content, Size(3.2, 2.2), Size(256, 176))!;
-if (!surface) error("Surface3D creation failed");
+const surface = Surface3D(content, Size(3.2, 2.2), Size(256, 176))
+	?? error("Surface3D creation failed");
 surface.position = Vec3(0, 1.15, 0);
 view.addChild(surface);
 

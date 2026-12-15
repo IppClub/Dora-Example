@@ -6,38 +6,37 @@ local ____Batch = require("Agent.Tool.Batch") -- 2
 local areAgentToolParamsEqual = ____Batch.areAgentToolParamsEqual -- 2
 local cloneAgentToolParams = ____Batch.cloneAgentToolParams -- 2
 local partitionAgentToolCalls = ____Batch.partitionAgentToolCalls -- 2
-local ____Tools = require("Agent.Tools") -- 5
-local planTruncatedEditRecovery = ____Tools.planTruncatedEditRecovery -- 5
-function ____exports.runAgentToolBatchTests() -- 9
-	local passed = 0 -- 10
-	local total = 0 -- 11
-	local failures = {} -- 12
-	local function check(condition, name) -- 13
-		total = total + 1 -- 13
-		if condition then -- 13
-			passed = passed + 1 -- 13
-		else -- 13
-			failures[#failures + 1] = name -- 13
-		end -- 13
-	end -- 13
-	local function item(tool, id, params) -- 14
-		if params == nil then -- 14
-			params = {} -- 14
+local ____Registry = require("Agent.Tool.Registry") -- 5
+local canRunToolInParallel = ____Registry.canRunToolInParallel -- 5
+local ____Tools = require("Agent.Tools") -- 6
+local planTruncatedEditRecovery = ____Tools.planTruncatedEditRecovery -- 6
+function ____exports.runAgentToolBatchTests() -- 10
+	local passed = 0 -- 11
+	local total = 0 -- 12
+	local failures = {} -- 13
+	local function check(condition, name) -- 14
+		total = total + 1 -- 14
+		if condition then -- 14
+			passed = passed + 1 -- 14
+		else -- 14
+			failures[#failures + 1] = name -- 14
 		end -- 14
-		return {tool = tool, toolCallId = id, params = params} -- 14
 	end -- 14
-	local function safe(tool) -- 15
-		return tool == "read_file" or tool == "grep_files" or tool == "glob_files" -- 15
+	local function item(tool, id, params) -- 15
+		if params == nil then -- 15
+			params = {} -- 15
+		end -- 15
+		return {tool = tool, toolCallId = id, params = params} -- 15
 	end -- 15
 	local actions = { -- 16
 		item("read_file", "1"), -- 16
 		item("grep_files", "2"), -- 16
 		item("edit_file", "3"), -- 16
-		item("glob_files", "4"), -- 16
+		item("grep_files", "4", {globs = {"**/*.ts"}}), -- 16
 		item("build", "5"), -- 16
 		item("read_file", "6") -- 16
 	} -- 16
-	local batches = partitionAgentToolCalls(actions, safe) -- 17
+	local batches = partitionAgentToolCalls(actions, canRunToolInParallel) -- 17
 	check(#batches == 5, "partition count") -- 18
 	check( -- 19
 		batches[1].isConcurrencySafe and table.concat( -- 19
@@ -71,7 +70,7 @@ function ____exports.runAgentToolBatchTests() -- 9
 			item("read_file", "r1", {path = "a.ts"}), -- 23
 			item("read_file", "r2", {path = "b.ts"}) -- 24
 		}, -- 24
-		safe -- 25
+		canRunToolInParallel -- 25
 	) -- 25
 	check(#parallelReads == 1 and parallelReads[1].isConcurrencySafe and #parallelReads[1].actions == 2, "multiple single-file reads share one parallel batch") -- 26
 	local original = {path = "a", nested = {values = {1, "x", true}}} -- 27
@@ -93,7 +92,7 @@ function ____exports.runAgentToolBatchTests() -- 9
 		not areAgentToolParamsEqual({1, 2}, {1, 2, 3}), -- 33
 		"different array length does not match" -- 33
 	) -- 33
-	local malformedArrayRecovery = planTruncatedEditRecovery({{["function"] = {name = "edit_file", arguments = "[{\"path\":\"game/Core.ts\",\"old_str\":\"\",\"new_str\":\"export const value = 1;\"}, [\"unattributed\", \"tail\"]"}}}) -- 34
+	local malformedArrayRecovery = planTruncatedEditRecovery({{["function"] = {name = "edit_file", arguments = "[{\"path\":\"game/Core.ts\",\"old_str\":\"export const value = 0;\",\"new_str\":\"export const value = 1;\"}, [\"unattributed\", \"tail\"]"}}}) -- 34
 	local malformedEdits = malformedArrayRecovery and malformedArrayRecovery.params.edits -- 40
 	local ____check_9 = check -- 41
 	local ____temp_8 = (malformedArrayRecovery and malformedArrayRecovery.operationCount) == 1 and malformedArrayRecovery.targets[1] == "game/Core.ts" -- 42
@@ -102,7 +101,7 @@ function ____exports.runAgentToolBatchTests() -- 9
 		____temp_8 = (____opt_4 and ____opt_4.new_str) == "export const value = 1;" -- 42
 	end -- 42
 	____check_9(____temp_8, "recover a complete edit object before malformed trailing fragments") -- 41
-	local partialBatchRecovery = planTruncatedEditRecovery({{["function"] = {name = "edit_file", arguments = "{\"edits\":[{\"path\":\"a.ts\",\"old_str\":\"\",\"new_str\":\"alpha\"},{\"path\":\"b.ts\",\"old_str\":\"beta\",\"new_str\":\"partial\\nline"}}}) -- 47
+	local partialBatchRecovery = planTruncatedEditRecovery({{["function"] = {name = "edit_file", arguments = "{\"edits\":[{\"path\":\"a.ts\",\"old_str\":\"start\",\"new_str\":\"alpha\"},{\"path\":\"b.ts\",\"old_str\":\"beta\",\"new_str\":\"partial\\nline"}}}) -- 47
 	local partialEdits = partialBatchRecovery and partialBatchRecovery.params.edits -- 53
 	local ____check_19 = check -- 54
 	local ____temp_18 = (partialBatchRecovery and partialBatchRecovery.operationCount) == 2 and partialBatchRecovery.incompleteStringCount == 1 -- 55
@@ -116,13 +115,17 @@ function ____exports.runAgentToolBatchTests() -- 9
 		"do not guess a truncated edit target" -- 60
 	) -- 60
 	check( -- 61
-		planTruncatedEditRecovery({{["function"] = {name = "delete_file", arguments = "{\"target_file\":\"a.ts\""}}}) == nil, -- 61
-		"do not recover other side-effect tools" -- 61
+		planTruncatedEditRecovery({{["function"] = {name = "edit_file", arguments = "{\"path\":\"a.ts\",\"delete\":true}"}}}) == nil, -- 61
+		"do not recover a delete as an edit" -- 61
 	) -- 61
-	return {success = #failures == 0, passed = passed, total = total, failures = failures} -- 62
-end -- 9
-function ____exports.printAgentToolBatchTestResult() -- 65
-	local result = ____exports.runAgentToolBatchTests() -- 66
-	print((((((("AGENT_TOOL_BATCH_TEST success=" .. tostring(result.success)) .. " passed=") .. tostring(result.passed)) .. " total=") .. tostring(result.total)) .. " failures=") .. table.concat(result.failures, "|")) -- 67
-end -- 65
-return ____exports -- 65
+	check( -- 62
+		planTruncatedEditRecovery({{["function"] = {name = "write_file", arguments = "{\"path\":\"a.ts\",\"new_str\":\"data\"}"}}}) == nil, -- 62
+		"do not recover other side-effect tools" -- 62
+	) -- 62
+	return {success = #failures == 0, passed = passed, total = total, failures = failures} -- 63
+end -- 10
+function ____exports.printAgentToolBatchTestResult() -- 66
+	local result = ____exports.runAgentToolBatchTests() -- 67
+	print((((((("AGENT_TOOL_BATCH_TEST success=" .. tostring(result.success)) .. " passed=") .. tostring(result.passed)) .. " total=") .. tostring(result.total)) .. " failures=") .. table.concat(result.failures, "|")) -- 68
+end -- 66
+return ____exports -- 66

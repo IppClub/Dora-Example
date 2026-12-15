@@ -22,10 +22,10 @@ export function runAgentToolRegistryTests(): AgentToolRegistryTestResult {
 	}
 
 	const expectedNames: AgentToolName[] = [
-		"read_file", "edit_file", "delete_file", "grep_files", "glob_files", "search_dora_doc",
-		"build", "fetch_url", "execute_command", "finish", "list_sub_agents", "spawn_sub_agent", "ask_user",
+		"context_handoff", "read_file", "edit_file", "write_file", "grep_files", "search_dora_doc",
+		"build", "analyze_image", "execute_command", "spawn_agent", "ask_user",
 	];
-	check(Registry.AGENT_TOOL_DEFINITIONS.length === expectedNames.length, "registry contains 13 tools");
+	check(Registry.AGENT_TOOL_DEFINITIONS.length === expectedNames.length, "registry contains 11 tools");
 	for (const name of expectedNames) {
 		check(Registry.isKnownToolName(name), `known tool ${name}`);
 		check(Registry.getToolDefinition(name)?.name === name, `definition lookup ${name}`);
@@ -44,22 +44,23 @@ export function runAgentToolRegistryTests(): AgentToolRegistryTestResult {
 	function names(role: AgentRole, workMode: AgentWorkMode): string {
 		return Registry.getAllowedToolsForRole(role, { workMode }).join(",");
 	}
-	check(names("main", "code") === "read_file,edit_file,delete_file,grep_files,glob_files,search_dora_doc,build,fetch_url,execute_command,list_sub_agents,spawn_sub_agent", "main code matrix");
-	check(names("main", "plan") === "read_file,edit_file,delete_file,grep_files,glob_files,search_dora_doc,ask_user", "main plan matrix");
-	check(names("sub", "code") === "read_file,edit_file,delete_file,grep_files,glob_files,search_dora_doc,build,fetch_url,execute_command,finish", "sub code matrix");
-	check(names("sub", "plan") === "read_file,edit_file,delete_file,grep_files,glob_files,search_dora_doc,finish", "sub plan matrix");
+	check(names("main", "code") === "context_handoff,read_file,edit_file,write_file,grep_files,search_dora_doc,build,analyze_image,execute_command,spawn_agent", "main code matrix");
+	check(names("main", "plan") === "context_handoff,read_file,edit_file,write_file,grep_files,search_dora_doc,analyze_image,ask_user", "main plan matrix");
+	check(names("sub", "code") === "read_file,edit_file,write_file,grep_files,search_dora_doc,build,analyze_image,execute_command", "sub code matrix");
+	check(names("sub", "plan") === "read_file,edit_file,write_file,grep_files,search_dora_doc,analyze_image", "sub plan matrix");
 	check(Registry.getAllowedToolsForRole("main", { workMode: "code", disabledAgentTools: ["build"] }).indexOf("build") < 0, "disabled tool removed");
-	check(expectedNames.filter(name => Registry.getToolDefinition(name)?.handler !== undefined).join(",") === expectedNames.join(","), "all tools have one registered handler");
-	const globValidator = Registry.getToolDefinition("glob_files")?.validateInput;
-	const normalizedGlob = globValidator?.({ path: "Assets/Script/Lib/Agent", maxEntries: 5 });
-	check(normalizedGlob?.success === true && normalizedGlob.value.path === "Assets/Script/Lib/Agent" && normalizedGlob.value.maxEntries === 5, "semantic validator receives tool input without method self injection");
+	const handled = expectedNames.filter(name => Registry.getToolDefinition(name)?.handler !== undefined);
+	check(handled.join(",") === expectedNames.filter(name => name !== "context_handoff").join(","), "every executable registry tool has a handler");
+	const grepValidator = Registry.getToolDefinition("grep_files")?.validateInput;
+	const normalizedListing = grepValidator?.({ path: "Assets/Script/Lib/Agent", globs: ["**/*.ts"], maxEntries: 5 });
+	check(normalizedListing?.success === true && normalizedListing.value.path === "Assets/Script/Lib/Agent" && normalizedListing.value.maxEntries === 5 && normalizedListing.value.pattern === undefined, "grep_files validator accepts file enumeration");
 
 	const parallel = expectedNames.filter(name => Registry.canRunToolInParallel(name));
-	check(parallel.join(",") === "read_file,grep_files,glob_files,search_dora_doc,list_sub_agents", "parallel-safe matrix");
+	check(parallel.join(",") === "read_file,grep_files,search_dora_doc", "parallel-safe matrix");
 	check(expectedNames.filter(name => Registry.canPreExecuteTool(name)).length === 0, "pre-executable baseline");
 
 	const mainSchemas = Registry.buildDecisionToolSchema("main", 20, { workMode: "code" });
-	check(mainSchemas.length === 11, "main code function schema count");
+	check(mainSchemas.length === 10, "main code function schema count");
 	const readSchema = mainSchemas.find(item => item.function.name === "read_file");
 	const readParams = readSchema?.function.parameters as Record<string, unknown> | undefined;
 	check(readParams?.anyOf === undefined && (readParams?.required as string[]).join(",") === "reads", "read_file model schema requires reads without anyOf");
@@ -129,7 +130,7 @@ export function runAgentToolRegistryTests(): AgentToolRegistryTestResult {
 	check(editBatchSchema?.minItems === 1 && editBatchSchema.maxItems === undefined, "edit_file batch is non-empty without an artificial upper bound");
 	const editValidator = Registry.getToolDefinition("edit_file")?.validateInput;
 	const legacyEdit = editValidator?.({ path: "a.ts", old_str: "a", new_str: "b" });
-	const batchEdit = editValidator?.({ edits: [{ path: "a.ts", old_str: "a", new_str: "b" }, { path: "b.ts", old_str: "", new_str: "x" }] });
+	const batchEdit = editValidator?.({ edits: [{ path: "a.ts", old_str: "a", new_str: "b" }, { path: "b.ts", old_str: "y", new_str: "x" }] });
 	const commonPathBatchEdit = editValidator?.({ path: "a.ts", edits: [{ old_str: "a", new_str: "b" }, { old_str: "b", new_str: "c" }] });
 	const mixedEdit = editValidator?.({ path: "a.ts", old_str: "a", new_str: "b", edits: [{ path: "b.ts", old_str: "b", new_str: "c" }] });
 	const emptyBatchEdit = editValidator?.({ edits: [] });
@@ -138,12 +139,19 @@ export function runAgentToolRegistryTests(): AgentToolRegistryTestResult {
 	check(commonPathEdits.length === 2 && commonPathEdits[0].path === "a.ts" && commonPathEdits[1].path === "a.ts", "edit_file batch applies top-level default path");
 	check(mixedEdit?.success === false && emptyBatchEdit?.success === false, "edit_file validator rejects mixed and empty forms");
 
-	const mainFinish = Registry.buildDecisionToolSchema("main", 20, { workMode: "code" })
-		.find(item => item.function.name === "finish")?.function.parameters as Record<string, unknown> | undefined;
-	const subFinish = Registry.buildDecisionToolSchema("sub", 20, { workMode: "code" })
-		.find(item => item.function.name === "finish")?.function.parameters as Record<string, unknown> | undefined;
-	check(mainFinish === undefined, "finish is hidden from main agents");
-	check(Array.isArray(subFinish?.required) && (subFinish?.required as string[]).join(",") === "message,outcome,validation,knownIssues,assumptions,learningCandidates", "sub finish strict requirements");
+	const deleteEdit = editValidator?.({ path: "old.ts", delete: true });
+	check(deleteEdit?.success === true && deleteEdit.value.path === "old.ts" && deleteEdit.value.delete === true, "edit_file validator accepts explicit deletion");
+	check(editValidator?.({ path: "a.ts", delete: true, new_str: "b" }).success === false, "edit_file validator rejects mixed deletion and edit");
+	check(editValidator?.({ path: "a.ts", old_str: "", new_str: "b" }).success === false, "edit_file requires a non-empty anchor");
+	const writeValidator = Registry.getToolDefinition("write_file")?.validateInput;
+	const emptyWrite = writeValidator?.({ path: "empty.ts", new_str: "" });
+	check(emptyWrite?.success === true && emptyWrite.value.new_str === "", "write_file accepts complete file contents including empty files");
+
+	const subSchemas = Registry.buildDecisionToolSchema("sub", 20, { workMode: "code" });
+	check(mainSchemas.every(item => item.function.name !== "finish") && subSchemas.every(item => item.function.name !== "finish"), "tool schemas omit the retired finish tool");
+	const mainHandoff = mainSchemas.find(item => item.function.name === "context_handoff")?.function.parameters as Record<string, unknown> | undefined;
+	check(subSchemas.every(item => item.function.name !== "context_handoff"), "context checkpoint is main-agent only");
+	check(Array.isArray(mainHandoff?.required) && (mainHandoff?.required as string[]).join(",") === "goal_constraints,progress_evidence,open_work_next_action", "context handoff requires a complete checkpoint");
 
 	return { success: failures.length === 0, passed, total, failures };
 }

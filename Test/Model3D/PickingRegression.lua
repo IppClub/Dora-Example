@@ -95,7 +95,7 @@ else -- 48
 		end -- 95
 		local nearModel = Model3D(modelFile) -- 98
 		local farModel = Model3D(modelFile) -- 99
-		if not nearModel or not farModel then -- 99
+		if nearModel == nil or farModel == nil then -- 99
 			finish("FAIL", "model_instance_failed") -- 101
 			return -- 102
 		end -- 102

@@ -58,7 +58,8 @@
     "test_native_run_transition",
     "test_xmake_native_tasks",
     "test-ime-input",
-    "test_project_links"
+    "test_project_links",
+    "test_ts_compiler_modules"
   ],
   "manualCases": [
     "emoji-label",
@@ -77,6 +78,7 @@
     "test-agent-input-browser",
     "test_content_read",
     "test_love_message_bridge",
+    "test_ts_compiler_modules_native",
     "test_agent_binary_metadata",
     "test_base_color_pbr"
   ],
@@ -103,6 +105,7 @@
       "Projects/Web/web-loader.js",
       "Projects/xmake/tasks/test.lua",
       "Tools/dora-dora/package.json",
+      "Tools/dora-dora/config/compiler-runtime-modules.json",
       "Docs/scripts/generate-language-docs.js",
       "Tools/dora-rust/Cargo.toml",
       "Tools/dora-wa/wa.mod"

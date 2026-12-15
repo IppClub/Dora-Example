@@ -78,7 +78,7 @@ local function startAsyncLoad() -- 56
 		local instantiateStart = App.runningTime -- 81
 		model = Model3D(file) -- 82
 		instantiateSeconds = App.runningTime - instantiateStart -- 83
-		if not model then -- 83
+		if model == nil then -- 83
 			state = "Failed" -- 85
 			print("ASYNC_VISUAL_INSTANTIATE_FAILED frame=" .. tostring(frame)) -- 86
 			return -- 87

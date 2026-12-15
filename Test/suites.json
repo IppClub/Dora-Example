@@ -23,7 +23,8 @@
     "test_ide_webview_profile",
     "test_bootstrap_lua_load",
     "test_native_run_transition",
-    "test_xmake_native_tasks"
+    "test_xmake_native_tasks",
+    "test_ts_compiler_modules"
   ],
   "web": [
     "check_web_output",

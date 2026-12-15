@@ -52,8 +52,7 @@ local config = { -- 17
 	apiKey = "test", -- 17
 	contextWindow = 64000, -- 17
 	temperature = 0.1, -- 17
-	maxTokens = 1024, -- 17
-	supportsFunctionCalling = true -- 17
+	maxTokens = 1024 -- 17
 } -- 17
 local changes = 0 -- 18
 local rejectMode = false -- 19

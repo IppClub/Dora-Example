@@ -143,27 +143,27 @@ function ____exports.runAgentToolExecutorTests() -- 19
 		)) -- 113
 		check(allowedPlanPath.output.success == true, "allow Plan document edit") -- 114
 		local deleteDefinition = createDefinition({ -- 116
-			name = "delete_file", -- 117
+			name = "edit_file", -- 117
 			workModes = {"code", "plan"}, -- 118
-			inputSchema = function() return {type = "object", properties = {target_file = {type = "string"}}, required = {"target_file"}} end -- 119
+			inputSchema = function() return {type = "object", properties = {path = {type = "string"}, delete = {type = "boolean"}}, required = {"path", "delete"}} end -- 119
 		}) -- 119
 		local protectedPlan = __TS__Await(executeAgentToolDefinition( -- 125
 			deleteDefinition, -- 125
-			{target_file = ".agent/plan/PLAN.md"}, -- 125
+			{path = ".agent/plan/PLAN.md", delete = true}, -- 125
 			createContext({workMode = "plan"}), -- 125
 			schemaContext -- 125
 		)) -- 125
 		check(protectedPlan.output.code == "PROTECTED_AGENT_DOCUMENT", "protect fixed Plan document") -- 126
 		local normalizedPlanDelete = __TS__Await(executeAgentToolDefinition( -- 127
 			deleteDefinition, -- 128
-			{target_file = ".agent\\plan\\notes.md"}, -- 129
+			{path = ".agent\\plan\\notes.md", delete = true}, -- 129
 			createContext({workMode = "plan"}), -- 130
 			schemaContext -- 131
 		)) -- 131
 		check(normalizedPlanDelete.output.success == true, "normalize delete path before Plan guard") -- 133
 		local protectedMemory = __TS__Await(executeAgentToolDefinition( -- 134
 			deleteDefinition, -- 134
-			{target_file = ".agent/main/MEMORY.md"}, -- 134
+			{path = ".agent/main/MEMORY.md", delete = true}, -- 134
 			createContext(), -- 134
 			schemaContext -- 134
 		)) -- 134

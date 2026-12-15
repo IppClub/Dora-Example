@@ -97,7 +97,7 @@ if (!Cache.load(modelFile)) {
 
 		const nearModel = Model3D(modelFile);
 		const farModel = Model3D(modelFile);
-		if (!nearModel || !farModel) {
+		if (nearModel === undefined || farModel === undefined) {
 			finish("FAIL", "model_instance_failed");
 			return;
 		}

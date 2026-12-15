@@ -1,0 +1,2 @@
+# The Studio browser test bundles this React fixture with esbuild.
+agent-followup-user-test.tsx

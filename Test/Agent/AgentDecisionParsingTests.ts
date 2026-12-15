@@ -2,11 +2,9 @@
 import {
 	classifyToolCallingTurnWithoutCalls,
 	getDecisionPath,
-	parseDSMLToolCallObjectFromText,
 	parseDecisionObject,
+	parseDecisionToolCall,
 	parseToolCallArguments,
-	parseXMLToolCallObjectFromText,
-	validateCompletionForRole,
 	validateDecision,
 } from 'Agent/Runtime/DecisionParsing';
 
@@ -27,57 +25,20 @@ export function runAgentDecisionParsingTests(): AgentDecisionParsingTestResult {
 		else failures.push(name);
 	}
 
-	const wrapped = parseXMLToolCallObjectFromText(
-		"<tool_call><tool>edit_file</tool><reason>apply patch</reason><params><path>a.ts</path><old_str>old</old_str><new_str>new</new_str></params></tool_call>"
-	);
-	check(
-		wrapped.success
-		&& wrapped.obj.tool === "edit_file"
-		&& wrapped.obj.reason === "apply patch"
-		&& (wrapped.obj.params as Record<string, unknown>).path === "a.ts",
-		"parse wrapped XML tool call"
-	);
-
-	const bare = parseXMLToolCallObjectFromText(
-		"<tool>delete_file</tool><reason>remove stale file</reason><params><target_file>old.ts</target_file></params>"
-	);
-	check(
-		bare.success
-		&& bare.obj.tool === "delete_file"
-		&& (bare.obj.params as Record<string, unknown>).target_file === "old.ts",
-		"recover XML without tool_call wrapper"
-	);
-
-	const inferred = parseXMLToolCallObjectFromText(
-		"<params><path>a.ts</path><startLine>2</startLine><endLine>4</endLine></params>"
-	);
-	check(
-		inferred.success
-		&& inferred.obj.tool === "read_file"
-		&& inferred.obj.reason === "Inferred tool from XML params.",
-		"infer tool from params-only XML"
-	);
-
-	const dsml = parseDSMLToolCallObjectFromText(
-		"inspect source\n<｜｜DSML｜｜tool_calls><｜｜DSML｜｜invoke name=\"grep_files\"><｜｜DSML｜｜parameter name=\"pattern\">needle</｜｜DSML｜｜parameter><｜｜DSML｜｜parameter name=\"globs\">**/*.ts</｜｜DSML｜｜parameter></｜｜DSML｜｜invoke>"
-	);
-	check(
-		dsml.success
-		&& dsml.obj.tool === "grep_files"
-		&& dsml.obj.reason === "inspect source"
-		&& (dsml.obj.params as Record<string, unknown>).pattern === "needle",
-		"parse DSML invoke and preserve reason"
-	);
-
-	const unknownDSML = parseDSMLToolCallObjectFromText(
-		"<｜｜DSML｜｜invoke name=\"unknown_tool\"></｜｜DSML｜｜invoke>"
-	);
-	check(!unknownDSML.success && unknownDSML.message.indexOf("unknown DSML tool") >= 0, "reject unknown DSML tool");
-
+	const call = parseDecisionToolCall("edit_file", { path: "a.ts", old_str: "old", new_str: "new" });
+	check(call.success && call.tool === "edit_file" && call.params.path === "a.ts", "parse structured tool call");
+	const emptyCall = parseDecisionToolCall("spawn_agent", undefined);
+	check(emptyCall.success && emptyCall.tool === "spawn_agent" && Object.keys(emptyCall.params).length === 0, "accept omitted arguments for listing");
+	const stringCall = parseDecisionToolCall("edit_file", "<tool_call><tool>edit_file</tool></tool_call>");
+	check(!stringCall.success && stringCall.message.indexOf("invalid edit_file arguments") >= 0, "reject text in structured arguments");
+	const unknownCall = parseDecisionToolCall("unknown_tool", {});
+	check(!unknownCall.success && unknownCall.message.indexOf("unknown tool") >= 0, "reject unknown structured tool");
+	const decision = parseDecisionObject({ tool: "read_file", reason: " inspect source ", params: { path: "a.ts" } });
+	check(decision.success && decision.reason === "inspect source" && decision.params.path === "a.ts", "retain normalized reason and parameters");
 	const missingReason = parseDecisionObject({ tool: "read_file", params: {} });
-	check(!missingReason.success && missingReason.message.indexOf("requires top-level reason") >= 0, "require reason for non-finish decision");
-	const finish = parseDecisionObject({ tool: "finish", params: { message: "done" } });
-	check(finish.success && finish.tool === "finish", "allow finish without reason");
+	check(!missingReason.success && missingReason.message.indexOf("requires top-level reason") >= 0, "require reason for a decision");
+	const oldFinish = parseDecisionObject({ tool: "finish", params: { message: "done" } });
+	check(!oldFinish.success && oldFinish.message.indexOf("unknown tool") >= 0, "reject retired finish tool");
 	const unknownDecision = parseDecisionObject({ tool: "unknown", reason: "try", params: {} });
 	check(!unknownDecision.success && unknownDecision.message.indexOf("unknown tool") >= 0, "reject unknown decision tool");
 
@@ -115,23 +76,6 @@ export function runAgentDecisionParsingTests(): AgentDecisionParsingTestResult {
 		"accept and normalize mixed read decision forms"
 	);
 
-	check(!validateCompletionForRole("main", "finish", { message: "done" }).success, "finish is reserved for sub agents");
-	check(
-		!validateCompletionForRole("sub", "finish", { message: "done" }).success,
-		"sub-agent finish requires structured handoff"
-	);
-	check(
-		validateCompletionForRole("sub", "finish", {
-			message: "done",
-			outcome: "completed",
-			validation: [],
-			knownIssues: [],
-			assumptions: [],
-			learningCandidates: [],
-		}).success,
-		"accept complete sub-agent handoff"
-	);
-
 	check(getDecisionPath({ path: " a.ts " }) === "a.ts", "read decision path");
 	check(getDecisionPath({ target_file: " old.ts " }) === "old.ts", "delete decision path");
 
@@ -151,8 +95,8 @@ export function runAgentDecisionParsingTests(): AgentDecisionParsingTestResult {
 	);
 	const subPlainText = classifyToolCallingTurnWithoutCalls("sub", "stop", "done");
 	check(
-		subPlainText?.success === false && subPlainText.message.indexOf("must call finish") >= 0,
-		"reject sub-agent plain text completion"
+		subPlainText?.success === true && subPlainText.kind === "plain_text_completion" && subPlainText.content === "done",
+		"accept sub-agent plain text completion for automatic handoff"
 	);
 
 	return { success: failures.length === 0, passed, total, failures };

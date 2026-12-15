@@ -302,7 +302,7 @@ local function loadCaseNow(index) -- 222
 	yaw = 0 -- 230
 	cameraDistance = 0 -- 231
 	cameraHeight = 0 -- 232
-	if not currentModel then -- 232
+	if currentModel == nil then -- 232
 		loadState = "Failed" -- 234
 		print("PBRViewer failed to load " .. item.file) -- 235
 		return -- 236

@@ -73,6 +73,17 @@ Linux, provide Xvfb/Mesa and run the command under `xvfb-run -a`.
 These cases remain explicit native acceptance, outside the lightweight CI suites;
 no full engine build or graphical environment is added to ordinary Engine Tests.
 
+The TypeScript compiler module inventory check runs in the contract suite. It
+compares the checked-in configuration with Lua registrations and LÖVE preloads.
+Run the native case with a current desktop build to check the exact module sets
+in Dora and LÖVE before project code loads. Add `--dump` after the executable to
+print the actual inventories when updating the configuration.
+
+```sh
+xmake test-suite --case=test_ts_compiler_modules
+xmake test-suite --case=test_ts_compiler_modules_native -- /absolute/path/Dora
+```
+
 Godot integration tests, fixtures, source audits and manual acceptance tools live in
 [`Godot/`](Godot/README.md); the original Metal probe is in `LibGodotMetalProbe/`.
 Run `xmake test-suite --repo=/path/to/Dora-Example --suite=godot-contract` from

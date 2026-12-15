@@ -114,24 +114,24 @@ export async function runAgentToolExecutorTests(): Promise<AgentToolExecutorTest
 	check(allowedPlanPath.output.success === true, "allow Plan document edit");
 
 	const deleteDefinition = createDefinition({
-		name: "delete_file",
+		name: "edit_file",
 		workModes: ["code", "plan"],
 		inputSchema: () => ({
 			type: "object",
-			properties: { target_file: { type: "string" } },
-			required: ["target_file"],
+			properties: { path: { type: "string" }, delete: { type: "boolean" } },
+			required: ["path", "delete"],
 		}),
 	});
-	const protectedPlan = await executeAgentToolDefinition(deleteDefinition, { target_file: ".agent/plan/PLAN.md" }, createContext({ workMode: "plan" }), schemaContext);
+	const protectedPlan = await executeAgentToolDefinition(deleteDefinition, { path: ".agent/plan/PLAN.md", delete: true }, createContext({ workMode: "plan" }), schemaContext);
 	check(protectedPlan.output.code === "PROTECTED_AGENT_DOCUMENT", "protect fixed Plan document");
 	const normalizedPlanDelete = await executeAgentToolDefinition(
 		deleteDefinition,
-		{ target_file: ".agent\\plan\\notes.md" },
+		{ path: ".agent\\plan\\notes.md", delete: true },
 		createContext({ workMode: "plan" }),
 		schemaContext
 	);
 	check(normalizedPlanDelete.output.success === true, "normalize delete path before Plan guard");
-	const protectedMemory = await executeAgentToolDefinition(deleteDefinition, { target_file: ".agent/main/MEMORY.md" }, createContext(), schemaContext);
+	const protectedMemory = await executeAgentToolDefinition(deleteDefinition, { path: ".agent/main/MEMORY.md", delete: true }, createContext(), schemaContext);
 	check(protectedMemory.output.code === "PROTECTED_AGENT_MEMORY", "protect Agent memory deletion");
 
 	const stopped: StopToken = { stopped: true, reason: "user stopped" };

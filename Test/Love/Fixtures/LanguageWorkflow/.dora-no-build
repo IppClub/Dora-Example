@@ -1,0 +1,2 @@
+# This negative type-check fixture deliberately uses Love without an import.
+ordinary-dora.ts

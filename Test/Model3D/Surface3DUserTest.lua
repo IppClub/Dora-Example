@@ -86,10 +86,7 @@ local surface = Surface3D( -- 73
 	content, -- 73
 	Size(3.2, 2.2), -- 73
 	Size(256, 176) -- 73
-) -- 73
-if not surface then -- 73
-	error("Surface3D creation failed") -- 74
-end -- 74
+) or error("Surface3D creation failed") -- 73
 surface.position = Vec3(0, 1.15, 0) -- 75
 view:addChild(surface) -- 76
 local modes = {"Direct DrawNode", "Dynamic ClipNode", "Generic Node fallback", "Grabber fallback"} -- 78

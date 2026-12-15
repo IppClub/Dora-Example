@@ -14,7 +14,7 @@ const session: AgentSessionItem = {
 	id: 91901, projectRoot: Content.assetPath, title: "Manual modes", kind: "main", rootSessionId: 91901,
 	memoryScope: "main", workMode: "code", status: "IDLE", createdAt: 1, updatedAt: 1,
 };
-const config: LLMConfig = { url: "https://example.invalid", model: "test", apiKey: "test", contextWindow: 64000, temperature: 0.1, maxTokens: 1024, supportsFunctionCalling: true };
+const config: LLMConfig = { url: "https://example.invalid", model: "test", apiKey: "test", contextWindow: 64000, temperature: 0.1, maxTokens: 1024 };
 let changes = 0;
 let rejectMode = false;
 let rejectSend = false;

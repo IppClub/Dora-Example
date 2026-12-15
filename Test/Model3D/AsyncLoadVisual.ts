@@ -81,7 +81,7 @@ function startAsyncLoad() {
 		const instantiateStart = App.runningTime;
 		model = Model3D(file);
 		instantiateSeconds = App.runningTime - instantiateStart;
-		if (!model) {
+		if (model === undefined) {
 			state = "Failed";
 			print(`ASYNC_VISUAL_INSTANTIATE_FAILED frame=${frame}`);
 			return;

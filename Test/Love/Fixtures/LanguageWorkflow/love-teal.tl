@@ -39,8 +39,8 @@ if false then
 end
 local typedFile = love.filesystem.newFile("typed.bin")
 local typedFileData = love.filesystem.newFileData("abc", "typed.bin")
-local legacyExists: boolean = love.filesystem.exists("typed.bin")
-local legacySize, legacySizeError = love.filesystem.getSize("typed.bin")
+local _legacyExists: boolean = love.filesystem.exists("typed.bin")
+local _legacySize, _legacySizeError: number | nil, string | nil = love.filesystem.getSize("typed.bin")
 local typedImageData = love.image.newImageData(2, 2)
 typedImageData:mapPixel(function(_x: integer, _y: integer, red: number, green: number, blue: number, alpha: number): number, number, number, number
 	return red, green, blue, alpha
@@ -117,7 +117,7 @@ love.touchpressed = function(id: Love.TouchID, x: number, y: number, deltaX: num
 	print(touchX, touchY, currentPressure, x, y, deltaX, deltaY, pressure, #love.touch.getTouches())
 end
 
-love.gamepadpressed = function(joystick: Love.Joystick, button: string)
+love.gamepadpressed = function(joystick: Love.Joystick, button: Love.GamepadButton)
 	local connected: boolean = joystick:isConnected()
 	local down: boolean = joystick:isGamepadDown(button)
 	local axis: number = joystick:getGamepadAxis("leftx")
@@ -166,7 +166,7 @@ local function checkAudioTypes()
 	local sourceVelocityX, sourceVelocityY, sourceVelocityZ = source:getVelocity()
 	local sourceDirectionX, sourceDirectionY, sourceDirectionZ = source:getDirection()
 	local coneInner, coneOuter, coneVolume, coneHighGain = source:getCone()
-	local airAbsorption = source:getAirAbsorption()
+	local _airAbsorption: number = source:getAirAbsorption()
 	local minVolume, maxVolume = source:getVolumeLimits()
 	local referenceDistance, maxDistance = source:getAttenuationDistances()
 	local sourceRelative = source:isRelative()

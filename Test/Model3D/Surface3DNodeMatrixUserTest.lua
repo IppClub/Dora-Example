@@ -649,10 +649,7 @@ local surface = Surface3D( -- 513
 	content, -- 513
 	Size(4.8, 3), -- 513
 	Size(640, 400) -- 513
-) -- 513
-if not surface then -- 513
-	error("Surface3D creation failed") -- 514
-end -- 514
+) or error("Surface3D creation failed") -- 513
 surface.position = Vec3(0, 1.35, 0) -- 515
 view:addChild(surface) -- 516
 local currentScenario = 1 -- 518

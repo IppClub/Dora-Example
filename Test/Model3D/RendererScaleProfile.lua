@@ -92,7 +92,7 @@ local function runPhase(mode, count) -- 77
 		local index = 0 -- 86
 		while index < count do -- 86
 			local model = Model3D(file) -- 87
-			if not model then -- 87
+			if model == nil then -- 87
 				fail(((((mode .. "_") .. tostring(count)) .. "_instance_") .. tostring(index)) .. "_failed") -- 88
 			end -- 88
 			local x = (index % side - (side - 1) * 0.5) * spacing -- 89
