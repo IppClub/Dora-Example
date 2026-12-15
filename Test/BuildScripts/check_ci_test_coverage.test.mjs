@@ -65,6 +65,11 @@ function matches(glob, filename) {
 }
 
 test('push and PR triggers cover source inputs, shared dependencies and test entrypoints', applicability, () => {
+  const compilerModuleConfig = 'Tools/dora-dora/config/compiler-runtime-modules.json';
+  const compilerModuleConfigExists = fs.existsSync(path.join(engine, compilerModuleConfig));
+  const snapshotModuleDiscovery = !compilerModuleConfigExists && fs.readFileSync(
+    path.join(engine, 'Tools/dora-dora/src/TranspileTS.ts'), 'utf8',
+  ).includes('snapshot.luaRuntimeModules');
   for (const [name, inputs] of Object.entries(baseline.triggerInputs)) {
     const source = workflow(name);
     const filters = [...source.matchAll(/    paths:\n((?:      - '[^\n]+'\n)+)/g)].map(match =>
@@ -72,7 +77,14 @@ test('push and PR triggers cover source inputs, shared dependencies and test ent
     assert.equal(filters.length, 2, name);
     assert.deepEqual(filters[0], filters[1], `${name}: push/PR drift`);
     assert.equal(new Set(filters[0]).size, filters[0].length, `${name}: duplicate paths`);
-    for (const input of inputs) assert.ok(filters[0].some(glob => matches(glob, input)), `${name} misses ${input}`);
+    for (const input of inputs) {
+      if (input === compilerModuleConfig) {
+        // The compiler configuration trigger applies after module discovery moves out of snapshots.
+        if (snapshotModuleDiscovery) continue;
+        assert.ok(compilerModuleConfigExists, `missing ${input}`);
+      }
+      assert.ok(filters[0].some(glob => matches(glob, input)), `${name} misses ${input}`);
+    }
     // Asset-only changes keep their lightweight Engine Tests owner. The build
     // workflow policy deliberately excludes these formerly broad triggers.
     for (const input of baseline.triggerExcludedInputs?.[name] || []) {
