@@ -60,10 +60,7 @@ function main()
         return io.readfile(path.join(root, relative))
     end
     local manifest = path.join(root, "Tools/dora-dora/config/compiler-runtime-modules.json")
-    if not os.isfile(manifest) and read("Tools/dora-dora/src/TranspileTS.ts"):find("snapshot.luaRuntimeModules", 1, true) then
-        print("SKIP: this engine revision predates the compiler module inventory")
-        return
-    end
+    assert(os.isfile(manifest), "Missing TypeScript compiler module inventory")
     local config = json.loadfile(manifest)
     local configured = {}
     for _, group in ipairs({"common", "desktop", "android", "love"}) do
