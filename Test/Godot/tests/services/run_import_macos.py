@@ -34,12 +34,20 @@ shutil.copyfile(ENGINE_ROOT/'Assets/Font/NotoEmoji.ttf',project/'font.ttf')
 subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','sine=frequency=440:duration=0.1',str(project/'sound.wav')],check=True)
 subprocess.run(['ffmpeg','-loglevel','error','-i',str(project/'sound.wav'),'-ac','2','-c:a','vorbis','-strict','-2',str(project/'tone.ogg')],check=True)
 subprocess.run(['ffmpeg','-loglevel','error','-i',str(project/'sound.wav'),str(project/'tone.mp3')],check=True)
+for fixture, importer in (('csv-translations', 'csv_translation'), ('custom-csv', 'custom_csv')):
+    directory = out / fixture
+    directory.mkdir()
+    (directory / 'project.godot').write_text('config_version=5\n')
+    (directory / 'strings.csv').write_text('key,en\nHELLO,Hello\n')
+    (directory / 'strings.csv.import').write_text(f'[remap]\nimporter="{importer}"\n')
+
 binary=out/'import-test'
 subprocess.run(['clang++','-std=c++17','-fobjc-arc','-I',str(ENGINE_ROOT/'Source/Godot'),str(pathlib.Path(__file__).with_name('import_macos.mm')),'-framework','Foundation','-framework','Metal','-o',str(binary)],check=True)
 r=subprocess.run([str(binary),str(a.runtime.resolve()),str(project)],text=True,capture_output=True,timeout=90)
 (out/'native.log').write_text(r.stdout+r.stderr)
 assert r.returncode==0,(r.returncode,(r.stdout+r.stderr)[-4000:])
 assert 'EMBEDDED_IMPORT_CHECK_PASS' in r.stdout
+assert 'PROJECT_IMPORT_CSV_POLICY_PASS' in r.stdout
 assert not (project/'TOOL_EXECUTED').exists()
 assert (project/'managed.svg.import').read_text()=='[remap]\nimporter="texture"\n'
 assert (project/'broken.svg.import').read_text()=='[remap\nthis is broken'

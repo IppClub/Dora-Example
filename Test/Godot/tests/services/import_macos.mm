@@ -97,6 +97,28 @@ assert(std::filesystem::exists(project+"/AUTOLOAD_EXECUTED"));
 api.close(handle,nullptr);assert(lifecycle.get_state()==DORA_GODOT_PROJECT_UNLOADED);
 run("sprite.svg","{}","skipped");
     assert(std::filesystem::exists(project+"/IMPORT_SETTINGS_VERIFIED"));
+    auto projectConfig = config;
+    DoraGodotImportAPI projectImports{};
+    projectImports.size = sizeof(projectImports);
+    assert(getImport(DORA_GODOT_STEPPED_IMPORT_ABI_VERSION, &projectImports));
+    const auto importProject = [&](const char *fixture) {
+        const auto path = (std::filesystem::path(project).parent_path() / fixture).string();
+        projectConfig.project_path = path.c_str();
+        auto result = decode(projectImports.import_asset(&projectConfig, nullptr, nullptr));
+        std::cout << fixture << ": " << [result description].UTF8String << std::endl;
+        assert(lifecycle.get_state() == DORA_GODOT_PROJECT_UNLOADED);
+        return result;
+    };
+    auto translations = importProject("csv-translations");
+    assert([translations[@"success"] boolValue]);
+    assert([translations[@"skippedFormats"] isEqualToArray:@[@"strings.csv"]]);
+    const std::filesystem::path prepared([translations[@"project"] UTF8String]);
+    assert(std::filesystem::exists(prepared / "strings.csv"));
+    assert(!std::filesystem::exists(prepared / "strings.csv.import"));
+    auto unsupported = importProject("custom-csv");
+    assert(![unsupported[@"success"] boolValue]);
+    assert([unsupported[@"message"] isEqualToString:@"This Godot import format is not supported by Dora: strings.csv"]);
+    std::cout << "PROJECT_IMPORT_CSV_POLICY_PASS" << std::endl;
     api.shutdown();
     std::cout<<"EMBEDDED_IMPORT_CHECK_PASS"<<std::endl;
     // Shutdown before C++ static destructors run; do not dlclose Godot/ObjC classes.
