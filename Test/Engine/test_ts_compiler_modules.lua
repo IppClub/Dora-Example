@@ -63,7 +63,9 @@ function main()
     assert(os.isfile(manifest), "Missing TypeScript compiler module inventory")
     local config = json.loadfile(manifest)
     local configured = {}
-    for _, group in ipairs({"common", "desktop", "android", "love"}) do
+    local groups = {"common", "desktop", "android", "love"}
+    if config.native then groups[#groups + 1] = "native" end
+    for _, group in ipairs(groups) do
         local names = assert(config[group], "Missing group " .. group)
         assert(type(names) == "table" and #names > 0, "Empty group " .. group)
         for index, name in ipairs(names) do
@@ -112,9 +114,17 @@ function main()
     for name in builtin:gmatch('lua_setfield%(%w+,%s*%-2,%s*"([^"]+)"%)') do
         if not android[name] then common[name] = true end
     end
-    for name in read("Source/Lua/BuiltinModuleProviders.inc"):gmatch('DORA_[%u_]*LUA_MODULE%("([^"]+)"') do
-        common[name] = true
+    local nativeOnly = {}
+    -- Preserve the common classification of these three legacy entries.
+    local legacyCommon = {["socket.core"] = true, ["dora.remix_voice"] = true, ["dora.game_package"] = true}
+    for macro, name in read("Source/Lua/BuiltinModuleProviders.inc"):gmatch('(DORA_[%u_]*LUA_MODULE)%("([^"]+)"') do
+        if config.native and macro == "DORA_NATIVE_LUA_MODULE" and not legacyCommon[name] then
+            nativeOnly[name] = true
+        else
+            common[name] = true
+        end
     end
+    if config.native then assert_equal(config.native, sorted(nativeOnly), "native-only compiler inventory") end
     for name in read("Source/3rdParty/LuaSocket/LuaScripts.h"):gmatch('{"([^"]+)", "@dora%-builtin/luasocket/') do
         common[name] = true
     end
