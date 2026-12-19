@@ -63,13 +63,15 @@ ok, err = fixture({tick=function(_,node) node.running=true end,checkPreview=func
 assert(ok and checks>0, 'preview cancellation and startup budgets must run while waiting')
 print('PASS: native run transition waits for asynchronous Godot readiness and submitted frames; failures, removal, timeout, cancellation and superseded runs never switch views')
 
--- Exercise the generated /run handler: only embedded callers opt into the
--- transition, errors propagate, and request identity is captured before yield.
+-- Exercise the generated /run handler together with any helpers Yue emits
+-- immediately before it. Explicit Godot runs also wait for the first frame.
 local file = assert(io.open(root .. '/Assets/Script/Dev/WebServer.lua'))
 local source = file:read('a');file:close()
-local first = assert(source:find('HttpServer:postSchedule("/run",', 1, true))
-local last = assert(source:find('\nend%)', first)) + 4
-local handler, calls, currentId, failScript, supersede, failTransition, launched
+local statusStart = assert(source:find('HttpServer:post("/run/status",', 1, true))
+local first = assert(source:find('\nend%)', statusStart)) + 5
+local handlerStart = assert(source:find('HttpServer:postSchedule("/run",', first, true))
+local last = assert(source:find('\nend%)', handlerStart)) + 4
+local handler, calls, currentId, failScript, supersede, failTransition, launched, expectsGodot
 local entry = {
  allClear = function() end,
  getCurrentEntryStatus = function() return {running=true,runId=currentId} end,
@@ -83,21 +85,32 @@ local entry = {
 local path = setmetatable({getPath=function(_,p) return p:match('^(.*)/') end,
  getName=function(_,p) return p:match('([^/]+)$') end,
  getFilename=function(_,p) return p:match('([^/]+)$') end,
- getExt=function() return 'lua' end,replaceExt=function(_,p) return p:gsub('%.lua$','') end},
+ getExt=function(_,p) return p:match('%.([^./]+)$') or '' end,
+ replaceExt=function(_,p) return p:gsub('%.[^./]+$','') end},
  {__call=function(_,...)return table.concat({...},'/')end})
+local doraProject = {file='/game/init.lua',root='/game',kind='dora'}
+local cartProject = {file='/game/game.tic',root='/game',kind='tic80'}
+local godotProject = {file='/godot/project.godot',root='/godot',kind='godot'}
+local projects = {
+ ['/game']=doraProject, [doraProject.file]=doraProject,
+ [cartProject.file]=cartProject, ['/godot']=godotProject, [godotProject.file]=godotProject,
+}
 local env=setmetatable({HttpServer={postSchedule=function(_,route,fn)assert(route=='/run');handler=fn end},
  Content={
   isAbsolutePath=function(_,p) return p:sub(1,1)=='/' end,
-  exist=function(_,p) return p=='/game' or p=='/game/init.lua' or p=='/source-only' end,
-  isdir=function(_,p) return p=='/game' or p=='/source-only' end,
+  exist=function(_,p) return projects[p]~=nil or p=='/source-only' end,
+  isdir=function(_,p) return p=='/game' or p=='/godot' or p=='/source-only' end,
  },
- Path=path,getProjectDirFromFile=function()return '/game' end,
- isProjectRootDir=function(p) return p=='/game' end,
+ Director={findProjectEntry=function(_,p) return projects[p] end},
+ Path=path,getProjectDirFromFile=function(p)
+  local project=projects[p]
+  return project and project.root
+ end,
  require=function(name)
   if name=='Script.Dev.Entry' then return entry end
   assert(name=='Script.Dev.RunTransition')
   return {waitForFrameAsync=function(_,id,expected)
-   calls=calls+1;assert(id==1 and not expected)
+   calls=calls+1;assert(id==1 and (expected==true)==(expectsGodot==true))
    return not failTransition,failTransition and 'Godot boot error' or nil
   end}
  end},{__index=_G})
@@ -121,7 +134,18 @@ end
 calls,currentId=0,0
 local result=handler({body={file='/game',waitForFrame=true}})
 assert(result.success and calls==1)
-assert(launched.fileName=='/game/init' and launched.workDir=='/game' and launched.runKind=='project')
+assert(launched.fileName==doraProject.file and launched.workDir=='/game' and launched.runKind=='project')
 result=handler({body={file='/source-only',asProj=true,waitForFrame=true}})
-assert(not result.success and result.err:find('init',1,true) and calls==1)
-print('PASS: production /run opts in only for embedded clients, preserves startup failures and captures run identity before yielding')
+assert(not result.success and result.code=='NO_PROJECT_ENTRY' and calls==1)
+for _, body in ipairs({
+ {file=cartProject.file,asProj=false,projectRoot='/game'},
+ {file=cartProject.file,projectRoot='/game'},
+}) do
+ calls,currentId=0,0
+ result=handler({body=body})
+ assert(result.success and calls==0 and launched.fileName==cartProject.file and launched.projectKind=='tic80')
+end
+calls,currentId,expectsGodot=0,0,true
+result=handler({body={file=godotProject.file,asProj=false}})
+assert(result.success and calls==1 and launched.fileName==godotProject.file and launched.projectKind=='godot')
+print('PASS: production /run preserves explicit carts, waits for Godot and honors optional frame waits and startup errors')
