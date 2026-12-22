@@ -3,6 +3,10 @@
   "engine": "Dora-SSR main",
   "files": [
     {
+      "source": "Tools/tests/test_windows_dpi.mjs",
+      "path": "Test/Engine/test_windows_dpi.mjs"
+    },
+    {
       "source": "Tools/build-scripts/check_xmake_test_entrypoints.test.mjs",
       "path": "Test/BuildScripts/check_xmake_test_entrypoints.test.mjs"
     },
