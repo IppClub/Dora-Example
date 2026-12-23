@@ -30,15 +30,14 @@ def verify(out,expected_error,failed_reader_reported=True):
     if lifecycle:
         ids=re.findall(r'DORA_GODOT_PROJECT_ID instance=(\d+) tree=(\d+)',log)
         assert len(ids)==3 and len({i for i,t in ids})==1 and len({t for i,t in ids})==3,ids
-        # Import preparation can unload a service project before a runtime
-        # project becomes active. Count one unload after each running scene.
+        # Import preparation can unload a temporary project before any runtime
+        # scene becomes active, including a project switched in later. Runtime
+        # unloads are the clean records followed by the GPU reader summary.
         clean_pattern=r'DORA_GODOT_PROJECT_CLEAN objects=(\d+) resources=(\d+) nodes=(\d+)'
-        preparation, *running=re.split(r'GODOT_PROJECT_BOUNDARY running=(?:initial|other|recovered)\b',log)
-        import_clean=re.findall(clean_pattern,preparation)
-        unloads=[re.findall(clean_pattern,phase) for phase in running]
-        assert len(unloads)==3 and all(len(phase)==1 for phase in unloads),(import_clean,unloads)
-        assert all(nodes=='0' for _,_,nodes in import_clean+[phase[0] for phase in unloads]),(import_clean,unloads)
-        cleanup={'startup_service_cleanups':len(import_clean),'runtime_project_unloads':len(unloads)}
+        all_clean=re.findall(clean_pattern,log)
+        runtime_clean=re.findall(clean_pattern+r'\n\[[^\n]*\] \[info\] GodotRuntime readers:',log)
+        assert len(runtime_clean)==3 and all(nodes=='0' for _,_,nodes in all_clean),(all_clean,runtime_clean)
+        cleanup={'startup_service_cleanups':len(all_clean)-len(runtime_clean),'runtime_project_unloads':len(runtime_clean)}
     def pixels(im):return im.get_flattened_data() if hasattr(im,'get_flattened_data') else im.getdata()
     changed=[]
     for prefix in ('initial','recovered'):
