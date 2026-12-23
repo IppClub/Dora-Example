@@ -2294,6 +2294,348 @@
     {
       "source": "Tools/Tests/Model3D/BaseColorPbr.ts",
       "path": "Test/Model3D/BaseColorPbr.ts"
+    },
+    {
+      "source": "Tools/Tests/AgentStability/README.md",
+      "path": "Test/Regression/AgentStability/README.md"
+    },
+    {
+      "source": "Tools/Tests/AgentStability/policy-tests.cjs",
+      "path": "Test/Regression/AgentStability/policy-tests.cjs",
+      "runner": "xmake",
+      "name": "agent-stability",
+      "driver": "Test/Regression/run.lua",
+      "args": [
+        "AgentStability"
+      ]
+    },
+    {
+      "source": "Tools/Tests/CacheDiagnostics/README.md",
+      "path": "Test/Regression/CacheDiagnostics/README.md"
+    },
+    {
+      "source": "Tools/Tests/CacheDiagnostics/init.lua",
+      "path": "Test/Regression/CacheDiagnostics/init.lua",
+      "runner": "xmake",
+      "name": "cache-diagnostics",
+      "driver": "Test/Regression/run.lua",
+      "args": [
+        "CacheDiagnostics"
+      ]
+    },
+    {
+      "source": "Tools/Tests/CacheDiagnostics/init.ts",
+      "path": "Test/Regression/CacheDiagnostics/init.ts"
+    },
+    {
+      "source": "Tools/Tests/GodotD3D12ProjectSwitch/init.lua",
+      "path": "Test/Regression/GodotD3D12ProjectSwitch/init.lua"
+    },
+    {
+      "source": "Tools/Tests/GodotD3D12ProjectSwitch/run.py",
+      "path": "Test/Regression/GodotD3D12ProjectSwitch/run.lua",
+      "runner": "xmake",
+      "name": "godot-d3d12-project-switch"
+    },
+    {
+      "source": "Tools/Tests/OpenGLTextureUpdates/main.cpp",
+      "path": "Test/Regression/OpenGLTextureUpdates/main.cpp",
+      "runner": "xmake",
+      "name": "opengl-texture-updates",
+      "driver": "Test/Regression/run.lua",
+      "args": [
+        "OpenGLTextureUpdates"
+      ]
+    },
+    {
+      "source": "Tools/Tests/OpenGLTextureUpdates/xmake.lua",
+      "path": "Test/Regression/OpenGLTextureUpdates/xmake.lua"
+    },
+    {
+      "source": "Tools/Tests/SelfUpdater/README.md",
+      "path": "Test/Regression/SelfUpdater/README.md"
+    },
+    {
+      "source": "Tools/Tests/SelfUpdater/entry.lua",
+      "path": "Test/Regression/SelfUpdater/entry.lua"
+    },
+    {
+      "source": "Tools/Tests/SelfUpdater/state.lua",
+      "path": "Test/Regression/SelfUpdater/state.lua",
+      "runner": "xmake",
+      "name": "self-updater",
+      "driver": "Test/Regression/run.lua",
+      "args": [
+        "SelfUpdater"
+      ]
+    },
+    {
+      "source": "Tools/Tests/SelfUpdater/windows_restart.cpp",
+      "path": "Test/Regression/SelfUpdater/windows_restart.cpp",
+      "runner": "xmake",
+      "name": "windows-restart",
+      "driver": "Test/Regression/run.lua",
+      "args": [
+        "windows-restart"
+      ]
+    },
+    {
+      "source": "Tools/Tests/SelfUpdater/xmake.lua",
+      "path": "Test/Regression/SelfUpdater/xmake.lua"
+    },
+    {
+      "source": "Tools/Tests/device-io/capture.lua",
+      "path": "Test/Regression/device-io/capture.lua",
+      "runner": "xmake",
+      "name": "device-capture",
+      "driver": "Test/Regression/run.lua",
+      "args": [
+        "device-capture"
+      ]
+    },
+    {
+      "source": "Tools/Tests/device-io/check_bindings.py",
+      "path": "Test/Regression/device-io/check_bindings.lua",
+      "runner": "xmake",
+      "name": "check_bindings"
+    },
+    {
+      "source": "Tools/Tests/device-io/init.lua",
+      "path": "Test/Regression/device-io/init.lua",
+      "runner": "xmake",
+      "name": "device-io",
+      "driver": "Test/Regression/run.lua",
+      "args": [
+        "device-io"
+      ]
+    },
+    {
+      "source": "Tools/Tests/go-ui-feed/init.lua",
+      "path": "Test/Regression/go-ui-feed/init.lua",
+      "runner": "xmake",
+      "name": "go-ui-feed",
+      "driver": "Test/Regression/run.lua",
+      "args": [
+        "go-ui-feed"
+      ]
+    },
+    {
+      "source": "Tools/Tests/go-ui-gamepad/init.lua",
+      "path": "Test/Regression/go-ui-gamepad/init.lua",
+      "runner": "xmake",
+      "name": "go-ui-gamepad",
+      "driver": "Test/Regression/run.lua",
+      "args": [
+        "go-ui-gamepad"
+      ]
+    },
+    {
+      "source": "Tools/Tests/go-ui-motion/init.lua",
+      "path": "Test/Regression/go-ui-motion/init.lua",
+      "runner": "xmake",
+      "name": "go-ui-motion",
+      "driver": "Test/Regression/run.lua",
+      "args": [
+        "go-ui-motion"
+      ]
+    },
+    {
+      "source": "Tools/Tests/go-ui-revision/init.lua",
+      "path": "Test/Regression/go-ui-revision/init.lua",
+      "runner": "xmake",
+      "name": "go-ui-revision",
+      "driver": "Test/Regression/run.lua",
+      "args": [
+        "go-ui-revision"
+      ]
+    },
+    {
+      "source": "Tools/Tests/go-ui-scroll/init.lua",
+      "path": "Test/Regression/go-ui-scroll/init.lua",
+      "runner": "xmake",
+      "name": "go-ui-scroll",
+      "driver": "Test/Regression/run.lua",
+      "args": [
+        "go-ui-scroll"
+      ]
+    },
+    {
+      "source": "Tools/Tests/go-ui-workspace/init.lua",
+      "path": "Test/Regression/go-ui-workspace/init.lua",
+      "runner": "xmake",
+      "name": "go-ui-workspace",
+      "driver": "Test/Regression/run.lua",
+      "args": [
+        "go-ui-workspace"
+      ]
+    },
+    {
+      "source": "Tools/Tests/import-run-imgui/init.lua",
+      "path": "Test/Regression/import-run-imgui/init.lua",
+      "runner": "xmake",
+      "name": "import-run-imgui",
+      "driver": "Test/Regression/run.lua",
+      "args": [
+        "import-run-imgui"
+      ]
+    },
+    {
+      "source": "Tools/Tests/input-environment/init.lua",
+      "path": "Test/Regression/input-environment/init.lua",
+      "runner": "xmake",
+      "name": "input-environment",
+      "driver": "Test/Regression/run.lua",
+      "args": [
+        "input-environment"
+      ]
+    },
+    {
+      "source": "Tools/Tests/project-entry-utf8/init.lua",
+      "path": "Test/Regression/project-entry-utf8/init.lua",
+      "runner": "xmake",
+      "name": "project-entry-utf8",
+      "driver": "Test/Regression/run.lua",
+      "args": [
+        "project-entry-utf8"
+      ]
+    },
+    {
+      "source": "Tools/Tests/cli-help.py",
+      "path": "Test/Regression/test_cli_help.lua",
+      "runner": "xmake",
+      "name": "test_cli_help"
+    },
+    {
+      "source": "Tools/dora-rust/dora-test/Cargo.lock",
+      "path": "Test/Regression/dora-test/Cargo.lock"
+    },
+    {
+      "source": "Tools/dora-rust/dora-test/Cargo.toml",
+      "path": "Test/Regression/dora-test/Cargo.toml"
+    },
+    {
+      "source": "Tools/dora-rust/dora-test/src/main.rs",
+      "path": "Test/Regression/dora-test/src/main.rs",
+      "runner": "xmake",
+      "name": "rust-bindings",
+      "driver": "Test/Regression/bindings.lua",
+      "args": [
+        "dora-test"
+      ]
+    },
+    {
+      "source": "Tools/dora-rust/dora-test/src/tests.rs",
+      "path": "Test/Regression/dora-test/src/tests.rs"
+    },
+    {
+      "source": "Tools/dora-rust/dora-test/src/tests/body.rs",
+      "path": "Test/Regression/dora-test/src/tests/body.rs"
+    },
+    {
+      "source": "Tools/dora-rust/dora-test/src/tests/contact.rs",
+      "path": "Test/Regression/dora-test/src/tests/contact.rs"
+    },
+    {
+      "source": "Tools/dora-rust/dora-test/src/tests/entity_move.rs",
+      "path": "Test/Regression/dora-test/src/tests/entity_move.rs"
+    },
+    {
+      "source": "Tools/dora-rust/dora-test/src/tests/excel_test.rs",
+      "path": "Test/Regression/dora-test/src/tests/excel_test.rs"
+    },
+    {
+      "source": "Tools/dora-rust/dora-test/src/tests/hello_world.rs",
+      "path": "Test/Regression/dora-test/src/tests/hello_world.rs"
+    },
+    {
+      "source": "Tools/dora-rust/dora-test/src/tests/layout.rs",
+      "path": "Test/Regression/dora-test/src/tests/layout.rs"
+    },
+    {
+      "source": "Tools/dora-rust/dora-test/src/tests/model.rs",
+      "path": "Test/Regression/dora-test/src/tests/model.rs"
+    },
+    {
+      "source": "Tools/dora-rust/dora-test/src/tests/quick_start.rs",
+      "path": "Test/Regression/dora-test/src/tests/quick_start.rs"
+    },
+    {
+      "source": "Tools/dora-rust/dora-test/src/tests/rander_target.rs",
+      "path": "Test/Regression/dora-test/src/tests/rander_target.rs"
+    },
+    {
+      "source": "Tools/dora-rust/dora-test/src/tests/sprite.rs",
+      "path": "Test/Regression/dora-test/src/tests/sprite.rs"
+    },
+    {
+      "source": "Tools/dora-rust/dora-test/src/tests/sqlite.rs",
+      "path": "Test/Regression/dora-test/src/tests/sqlite.rs"
+    },
+    {
+      "source": "Tools/dora-rust/dora-test/src/tests/vg_button.rs",
+      "path": "Test/Regression/dora-test/src/tests/vg_button.rs"
+    },
+    {
+      "source": "Tools/dora-wa/src/main.wa",
+      "path": "Test/Regression/dora-wa/src/main.wa",
+      "runner": "xmake",
+      "name": "wa-bindings",
+      "driver": "Test/Regression/bindings.lua",
+      "args": [
+        "dora-wa"
+      ]
+    },
+    {
+      "source": "Tools/dora-wa/src/test/body.wa",
+      "path": "Test/Regression/dora-wa/src/test/body.wa"
+    },
+    {
+      "source": "Tools/dora-wa/src/test/contact.wa",
+      "path": "Test/Regression/dora-wa/src/test/contact.wa"
+    },
+    {
+      "source": "Tools/dora-wa/src/test/entity_move.wa",
+      "path": "Test/Regression/dora-wa/src/test/entity_move.wa"
+    },
+    {
+      "source": "Tools/dora-wa/src/test/exceltest.wa",
+      "path": "Test/Regression/dora-wa/src/test/exceltest.wa"
+    },
+    {
+      "source": "Tools/dora-wa/src/test/hello_world.wa",
+      "path": "Test/Regression/dora-wa/src/test/hello_world.wa"
+    },
+    {
+      "source": "Tools/dora-wa/src/test/layout.wa",
+      "path": "Test/Regression/dora-wa/src/test/layout.wa"
+    },
+    {
+      "source": "Tools/dora-wa/src/test/model.wa",
+      "path": "Test/Regression/dora-wa/src/test/model.wa"
+    },
+    {
+      "source": "Tools/dora-wa/src/test/quick_start.wa",
+      "path": "Test/Regression/dora-wa/src/test/quick_start.wa"
+    },
+    {
+      "source": "Tools/dora-wa/src/test/render_target.wa",
+      "path": "Test/Regression/dora-wa/src/test/render_target.wa"
+    },
+    {
+      "source": "Tools/dora-wa/src/test/snake.wa",
+      "path": "Test/Regression/dora-wa/src/test/snake.wa"
+    },
+    {
+      "source": "Tools/dora-wa/src/test/sprite.wa",
+      "path": "Test/Regression/dora-wa/src/test/sprite.wa"
+    },
+    {
+      "source": "Tools/dora-wa/src/test/sqlite.wa",
+      "path": "Test/Regression/dora-wa/src/test/sqlite.wa"
+    },
+    {
+      "source": "Tools/dora-wa/src/test/vg_button.wa",
+      "path": "Test/Regression/dora-wa/src/test/vg_button.wa"
     }
   ]
 }

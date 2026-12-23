@@ -124,3 +124,56 @@ on resend. System IME acceptance remains a separate manual check.
 xmake test-suite --repo=/path/to/Dora-Example --suite=ui --case=test-ime-input
 xmake test-suite --repo=/path/to/Dora-Example --suite=web-ide --case=test-agent-input-browser
 ```
+
+## Desktop and binding regressions
+
+Run these from the Dora-SSR checkout. The cases in `Test/Regression` use
+`xmake lua` for host orchestration. The engine, compiler and device fixtures
+remain in their native languages. They do not require Python.
+
+```sh
+export DORA_TEST_REPO=/path/to/Dora-Example
+xmake test-suite --case=check_bindings
+xmake test-suite --case=test_cli_help -- /absolute/path/to/packaged/Dora
+xmake test-suite --case=device-capture -- /absolute/path/to/Dora
+xmake test-suite --case=self-updater
+xmake test-suite --case=agent-stability
+xmake test-suite --case=rust-bindings
+xmake test-suite --case=wa-bindings -- /absolute/path/to/Dora
+```
+
+The CLI test starts in a temporary directory containing a game and relies on
+the executable's packaged CLI script. Capture uses SDL's dummy audio driver.
+SelfUpdater uses the matching Lua interpreter (`DORA_LUA` or `lua`) for the
+generated service and entrypoint. Agent stability uses Node and TypeScript
+from the engine's Web IDE dependencies. Rust requires Cargo and wasm32-wasip1.
+Wa requires a running engine. Both binding cases build against the current
+engine sources and write `init.wasm` under `build/test-results/dora-test` or
+`build/test-results/dora-wa` in Dora-SSR. Open the module in Dora to exercise
+the interactive examples.
+
+For runtime cases use a disposable running Dora instance with matching Assets.
+Each invocation replaces the active project. Disable the embedded Web IDE and
+disconnect external Web IDE clients for native input checks. Start a fresh
+instance for each Go UI case to avoid stale system panels from earlier runs.
+The driver waits for a fresh report and fails on failed assertions or timeout. The CLI path is optional when Dora is on PATH.
+
+```sh
+xmake test-suite --case=go-ui-feed -- /absolute/path/to/Dora
+```
+
+Other runtime cases include `go-ui-workspace`, `go-ui-revision`, `go-ui-motion`,
+`go-ui-scroll`, `go-ui-gamepad`, `cache-diagnostics`, `device-io`, `input-environment`,
+`project-entry-utf8` and `import-run-imgui`. The last case triggers the importer and
+its Test run action through Agent commands. It does not clone a repository.
+
+For Windows, build matching engine libraries before running the OpenGL case.
+Both C++ tests build and run in temporary directories. Use a fresh output
+directory for the D3D12 case. Add `--expect-unload-failure --hide-project-extension`
+to test the optional lifecycle export on an isolated runtime copy.
+
+```sh
+xmake test-suite --case=opengl-texture-updates -- x86 debug
+xmake test-suite --case=windows-restart -- x64 release
+xmake test-suite --case=godot-d3d12-project-switch -- --binary Dora.exe --runtime-library dora_godot.dll --output switch-results
+```

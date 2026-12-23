@@ -12,7 +12,7 @@ const options = separator < 0 ? argv : argv.slice(0, separator);
 const extra = separator < 0 ? [] : argv.slice(separator + 1);
 const value = (name, fallback) => options.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const files = JSON.parse(fs.readFileSync(path.join(repo, 'Test/manifest.json'), 'utf8')).files;
-const cases = files.filter(f => /\.(mjs|lua|cjs|py|sh)$/.test(f.path) && /Test\/(BuildScripts|WebIDE|StudioPrototype|Art|Agent|Engine|Frontend|Godot|LibGodotMetalProbe|Model3D)\//.test(f.path));
+const cases = files.filter(f => f.runner === 'xmake' || /\.(mjs|lua|cjs|py|sh)$/.test(f.path) && /Test\/(BuildScripts|WebIDE|StudioPrototype|Art|Agent|Engine|Frontend|Godot|LibGodotMetalProbe|Model3D)\//.test(f.path));
 cases.push({name:'studio', source:'Studio/tests/run.mjs', path:'Test/DoraStudio/run.mjs'});
 const suites = JSON.parse(fs.readFileSync(path.join(repo, 'Test/suites.json'), 'utf8'));
 const suite = value('suite', 'contract'), single = value('case');
@@ -50,7 +50,7 @@ for (const name of selected) {
     env.STUDIO_PLAYWRIGHT_MODULE = createRequire(path.join(engine,'Studio/package.json')).resolve('playwright');
   }
   const xmake = file.runner === 'xmake';
-  const scriptArgs = [path.join(repo,file.path), ...(file.args || []), ...extra];
+  const scriptArgs = [path.join(repo,file.driver || file.path), ...(file.args || []), ...extra];
   const command = xmake ? process.env.DORA_XMAKE || 'xmake'
     : lua ? process.env.DORA_LUA || 'lua'
     : python ? process.env.DORA_PYTHON || 'python3'

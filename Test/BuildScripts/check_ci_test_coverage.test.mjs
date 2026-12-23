@@ -10,7 +10,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(repo, 'Test/manifest.json'
 const suites = JSON.parse(fs.readFileSync(path.join(repo, 'Test/suites.json')));
 const baseline = JSON.parse(fs.readFileSync(path.join(repo, 'Test/ci-coverage.json')));
 const workflow = name => fs.readFileSync(path.join(engine, '.github/workflows', name), 'utf8');
-const names = manifest.filter(file => /Test\/(BuildScripts|WebIDE|StudioPrototype|Art|Agent|Engine|Frontend|Godot|LibGodotMetalProbe|Model3D)\//.test(file.path) && /\.(mjs|lua|cjs|py|sh)$/.test(file.path)).map(file => file.name || path.basename(file.path, path.extname(file.path)));
+const names = manifest.filter(file => file.runner === 'xmake' || /Test\/(BuildScripts|WebIDE|StudioPrototype|Art|Agent|Engine|Frontend|Godot|LibGodotMetalProbe|Model3D)\//.test(file.path) && /\.(mjs|lua|cjs|py|sh)$/.test(file.path)).map(file => file.name || path.basename(file.path, path.extname(file.path)));
 // The test repository is published first. Older engine checkouts keep their
 // existing contract suite until the CI migration lands. Missing files in an
 // already migrated engine must still fail this audit.
@@ -45,6 +45,7 @@ test('migrated tests have one external owner and manual acceptance stays discove
   assert.equal(new Set(names).size, names.length, 'ambiguous test case name');
   for (const file of manifest) {
     assert.ok(fs.existsSync(path.join(repo, file.path)), file.path);
+    if (file.driver) assert.ok(fs.existsSync(path.join(repo, file.driver)), file.driver);
     if (!file.path.startsWith('Test/Frontend/') && !file.path.startsWith('Test/Engine/')) continue;
     assert.ok(!fs.existsSync(path.join(engine, file.source)), `engine still contains ${file.source}`);
     if (!/\.(?:py|lua|mjs)$/.test(file.path)) continue;
