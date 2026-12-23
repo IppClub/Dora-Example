@@ -60,10 +60,14 @@ control:schedule(function(dt)
             duplicate = true
             print("DORA_SWITCH_HOST duplicate-client-rejected")
         end
-        if game.running then ticks = ticks + 1 end
+        -- The first dt can include the whole cold boot. Measure the scene
+        -- only after startup and let it produce frames before capture.
+        if not game.running then return end
+        if ticks == 0 then elapsed = 0 end
+        ticks = ticks + 1
         local size, viewport = D.View.size, game.viewportSize
         game.scaleX, game.scaleY = size.width / viewport.width, size.height / viewport.height
-        if elapsed > 0.65 and not pending and not captured then
+        if elapsed > 0.65 and ticks >= 30 and not pending and not captured then
             pending = true
             assert(D.Director:captureGameAsync(output .. "/" .. index .. ".png", function(ok)
                 assert(ok, "capture failed")

@@ -40,6 +40,23 @@ def main():
         for name in names:
             target=replica/name;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(SOURCE/name,target)
         run('source-replica-baseline',replica)
+        for case,name in [('restored-translation','doc/translations/zh_Hans.po'),
+                          ('restored-editor-icon','editor/icons/Object.svg')]:
+            path=replica/name
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_text('unexpected resource')
+            run(case,replica,'Omitted upstream resource restored')
+            path.unlink()
+        path=replica/'editor/icons/SCsub'
+        original=path.read_bytes()
+        path.unlink()
+        run('missing-editor-build-script',replica,'Missing vendored upstream source')
+        path.write_bytes(original)
+        invalid=Path(temp)/'invalid-omissions.json'
+        metadata=json.loads(REGISTRY.read_text())
+        metadata['omitted_upstream_files'].append('LICENSE.txt')
+        invalid.write_text(json.dumps(metadata))
+        run('forged-omission',replica,'Registered Dora source delta differs',registry=invalid)
         for case,name in [('unregistered-upstream-edit','thirdparty/zlib/zlib.h'),('registered-bridge-edit','modules/dora_bridge/config.py')]:
             path=replica/name;original=path.read_bytes();path.write_bytes(original+b'\n/* unregistered source fixture */\n')
             run(case,replica,'Registered Dora source delta differs');path.write_bytes(original)
@@ -49,11 +66,11 @@ def main():
         path.chmod(mode|0o111);run('unregistered-executable-mode',replica,'Registered Dora source delta differs');path.chmod(mode)
         invalid=Path(temp)/'invalid-registry.json';metadata=json.loads(REGISTRY.read_text());metadata['files'][0]['path']='../escape.cpp';invalid.write_text(json.dumps(metadata));run('unsafe-registry-path',replica,'Unsafe source path',registry=invalid)
         run('wrong-archive',replica,'Unrecognized Godot source archive',archive=SOURCE/'UPSTREAM.json')
-        path=replica/'platform/android/java/gradlew.bat';original=path.read_bytes();assert b'\r\n' in original;path.write_bytes(original.replace(b'\r\n',b'\n'));run('registered-git-lf-checkout-variant',replica);path.write_bytes(original)
+        path=replica/'platform/android/java/gradlew.bat';original=path.read_bytes();lf=original.replace(b'\r\n',b'\n');path.write_bytes(lf if original!=lf else lf.replace(b'\n',b'\r\n'));run('registered-git-eol-checkout-variant',replica);path.write_bytes(original)
     run('original-source-after-controls',SOURCE)
     assert sha(tool)==code_sha and sha(REGISTRY)==registry_sha
     report={'passed':True,'scope':__doc__,'source_only_replica_files':len(names),'controls':controls,'negative_cases':sum(x.get('rejected',False) for x in controls),'positive_cases':sum(x.get('positive_verified',False) for x in controls),'audit_sha256':code_sha,'registry_sha256':registry_sha,'test_sha256':sha(Path(__file__)),'original_source_modified':False,'runtime_executed':False}
-    (args.output/'verification.json').write_text(json.dumps(report,indent=2)+'\n');print('PASS: 8 source/registry/archive rejections and 3 positive checks',flush=True)
+    (args.output/'verification.json').write_text(json.dumps(report,indent=2)+'\n');print('PASS: 12 source/registry/archive rejections and 3 positive checks',flush=True)
 
 
 if __name__=='__main__':main()

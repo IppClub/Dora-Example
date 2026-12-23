@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Audit fixed upstream Godot and registered Dora source delta.
 
-The original vendor import pins EOL attributes only; the current upstream tree
-and archive independently establish the source baseline.
+Pinned Git attributes preserve the original import EOL policy. The upstream
+archive and tree include every omitted editor asset and translation.
 
 Only registered/non-ignored source is inventoried. Ignored SCons caches and
 build outputs are not asserted absent or safe. No source, Git index or refs are
@@ -29,7 +29,17 @@ ROOT = ENGINE_ROOT
 SOURCE = ROOT / 'Source/3rdParty/Godot'
 PREFIX = 'Source/3rdParty/Godot/'
 UPSTREAM = 'ed1daf0bf001b61586d9930840f2f1394092c079'
-IMPORT = '199c2c69c0e707808ad189200922bf71d04057b8'
+# SHA-256 of NUL-delimited git check-attr output for sorted upstream paths,
+# measured at the initial import. No dependency on a rewritten commit ID.
+ATTRIBUTES_SHA = '166e172013722f83b182a509a6311cfa9e72ad07a493f34fbb93fda807e0b227'
+RESOURCE_PATTERNS = (
+    'doc/translations/*.po',
+    'editor/translations/editor/*.po',
+    'editor/translations/properties/*.po',
+    'editor/translations/extractable/*.po',
+    'editor/translations/extractable/extractable.pot',
+    'editor/icons/*.svg',
+)
 ARCHIVE_SHA = 'e954996374cbd1cb5d72e0e3781cc537408e6ce73b010b12c6c2f308a820690a'
 REGISTRY = ROOT / 'Tools/Godot/vendor/SOURCE_DELTA.json'
 
@@ -50,17 +60,22 @@ def safe(name):
     assert name and not path.is_absolute() and '..' not in path.parts and path.as_posix()==name and not any(c in name for c in '\\\r\n\t\0'), 'Unsafe source path'
 
 
-def tree(arguments, prefix=''):
+def tree(arguments):
     result={}
-    for row in git([*arguments,'ls-tree','-rz',UPSTREAM] if not prefix else ['ls-tree','-rz',IMPORT,'--',prefix]).split(b'\0')[:-1]:
-        header,path=row.split(b'\t');mode,kind,oid=header.split();name=path.decode().removeprefix(prefix);safe(name)
+    for row in git([*arguments,'ls-tree','-rz',UPSTREAM]).split(b'\0')[:-1]:
+        header,path=row.split(b'\t');mode,kind,oid=header.split();name=path.decode();safe(name)
         assert kind==b'blob' and mode in (b'100644',b'100755'), 'Unsupported upstream tree entry'
         result[name]=(mode.decode(),oid.decode())
     return result
 
 
-def attributes(names):
-    raw=git(['check-attr','--source='+IMPORT,'-z','--stdin','text','eol'],b''.join((PREFIX+n).encode()+b'\0' for n in sorted(names))).split(b'\0')[:-1]
+def attributes(names, official):
+    def query(paths):
+        paths = b''.join((PREFIX+n).encode()+b'\0' for n in sorted(paths))
+        return git(['check-attr','--source=HEAD','-z','--stdin','text','eol'], paths)
+    raw = query(official)
+    assert sha(raw) == ATTRIBUTES_SHA, 'Godot import EOL policy changed'
+    raw = (raw + query(names - official.keys())).split(b'\0')[:-1]
     assert len(raw)%3==0
     result={}
     for i in range(0,len(raw),3):
@@ -95,8 +110,17 @@ def inventory(archive,upstream_git,source):
     assert sha(archive.read_bytes())==ARCHIVE_SHA, 'Unrecognized Godot source archive'
     official=tree(['--git-dir='+str(upstream_git.resolve())])
     assert len(official)==13989, 'Unexpected pinned upstream inventory'
-    names=source_names(source);assert set(official)<=names, 'Missing vendored upstream source'
-    attrs=attributes(names|official.keys());deltas=[];snapshots={};before={};patches={};normalized=[];raw_identical=0
+    # Match whole relative paths only. Never derive exemptions from missing files
+    # or from the editable registry, even in proposal mode.
+    omitted = {name for name in official if any(
+        name.count('/') == pattern.count('/') and PurePosixPath(name).match(pattern)
+        for pattern in RESOURCE_PATTERNS)}
+    assert len(omitted) == 1136, 'Unexpected upstream resource selection'
+    names = source_names(source)
+    assert official.keys() - omitted <= names, 'Missing vendored upstream source'
+    assert names.isdisjoint(omitted), 'Omitted upstream resource restored'
+    assert not any((source / n).exists() or (source / n).is_symlink() for n in omitted), 'Omitted upstream resource restored'
+    attrs=attributes(names|official.keys(),official);deltas=[];snapshots={};before={};patches={};normalized=[];raw_identical=0
     def read(name):
         data,mode=read_source(source,name);before[name]=sha(data);value=canonical(data,attrs[name]);snapshots[name]={'mode':mode,'canonical_sha256':sha(value),'raw_sha256':sha(data)};return data,value,mode
     seen=set()
@@ -110,6 +134,9 @@ def inventory(archive,upstream_git,source):
             if blob(data)!=blob(value):
                 assert attrs[name]['text'] in ('set','auto') and attrs[name]['eol']=='crlf', 'Unexplained import EOL conversion'
                 normalized.append(name)
+            if name in omitted:
+                assert mode == '100644', 'Unexpected executable resource'
+                continue
             current,content,current_mode=read(name)
             if current==data and current_mode==mode:raw_identical+=1
             if content!=value or current_mode!=mode:
@@ -126,7 +153,8 @@ def inventory(archive,upstream_git,source):
         assert (not old or old.endswith(b'\n')) and (not new or new.endswith(b'\n')), 'Non-newline-terminated patch needs explicit support'
         patch.extend(difflib.unified_diff(old.decode().splitlines(True),new.decode().splitlines(True),fromfile='a/'+name if row['status']=='modified' else '/dev/null',tofile='b/'+name))
     patch=''.join(patch).encode()
-    proposal={'schema':2,'upstream_commit':UPSTREAM,'source_archive_sha256':ARCHIVE_SHA,'attributes_baseline_commit':IMPORT,
+    proposal={'schema':3,'upstream_commit':UPSTREAM,'source_archive_sha256':ARCHIVE_SHA,'attributes_sha256':ATTRIBUTES_SHA,
+        'omitted_upstream_files':sorted(omitted),
         'policy':'Canonical Git text/EOL content using attributes from the fixed initial import; no other content normalization',
         'upstream_files':len(official),'registered_current_files':len(names),'archive_crlf_to_git_lf_files':sorted(normalized),
         'delta_patch_sha256':sha(patch),'files':deltas}
@@ -165,7 +193,7 @@ def main():
     (args.output/'source-inventory.json').write_text(json.dumps(snapshots,sort_keys=True,indent=2)+'\n')
     assert sha(Path(__file__).read_bytes())==code_sha
     if not args.propose:assert sha(args.registry.read_bytes())==registry_sha, 'Source registry changed during audit'
-    result={'scope':__doc__,'upstream_archive_git_files_verified':proposal['upstream_files'],'current_registered_files':len(snapshots),
+    result={'scope':__doc__,'upstream_archive_git_files_verified':proposal['upstream_files'],'current_registered_files':len(snapshots),'omitted_upstream_files':len(proposal['omitted_upstream_files']),
         'modified_files':sum(x['status']=='modified' for x in proposal['files']),'added_files':sum(x['status']=='added' for x in proposal['files']),
         'thirdparty_delta_files':[x['path'] for x in proposal['files'] if x['path'].startswith('thirdparty/')],
         'archive_crlf_files_verified':len(proposal['archive_crlf_to_git_lf_files']),'current_raw_upstream_identical_files':raw_identical,
