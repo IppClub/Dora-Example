@@ -96,7 +96,10 @@ class PackageIntegrity(unittest.TestCase):
         from ensure_accesskit_sdk import ensure
         sdk=self.root/'sdk';(sdk/'include').mkdir(parents=True)
         shutil.copy2(ENGINE_ROOT/'Source/3rdParty/Godot/thirdparty/accesskit/include/accesskit.h',sdk/'include/accesskit.h')
-        library=sdk/'lib/macos/arm64/static/libaccesskit.a';library.parent.mkdir(parents=True);library.write_bytes(b'corrupt')
+        for arch in ('arm64', 'x86_64'):
+            library = sdk / 'lib/macos' / arch / 'static/libaccesskit.a'
+            library.parent.mkdir(parents=True)
+            library.write_bytes(b'corrupt')
         with self.assertRaisesRegex(ValueError,'SDK hash mismatch'): ensure(sdk)
 
     def test_unknown_graphics_backend(self):

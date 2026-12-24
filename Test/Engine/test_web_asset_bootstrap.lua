@@ -36,7 +36,7 @@ local function fixture(compressed)
  end
  if compressed then stored[prefix .. 'precompressed-assets.json'] = 'manifest-1' end
  local env = {Content = content, App = app, Path = function(...) return table.concat({...}, '/') end,
-  table = table, print = function() end}
+  package = {loaded = {}}, HttpServer = {}, table = table, print = function() end}
  local run = assert(load(code, '@production-web-bootstrap', 't', env))()
  run(); assert(copies == 1 and stored[ready]); assert(stored['/app/.www/index.html' .. suffix])
  local initial = stored[ready]
@@ -50,6 +50,9 @@ local function fixture(compressed)
  run(); assert(copies == before + 1)
  app.version = 'test-v2'; run(); assert(copies == before + 2)
  assert(not compressed or stored[prefix .. 'index.html'] == nil)
+ env.package.loaded['dora.installed_web_root'] = function() return '/installed/www' end
+ app.version = 'test-v3'; run()
+ assert(env.HttpServer.wwwPath == '/installed/www' and copies == before + 2)
 end
 fixture(true); fixture(false)
 print('PASS: production WebServer bootstrap copies gzip-only/legacy assets and detects manifest, compiler and engine changes')
