@@ -36,7 +36,7 @@ local function fixture(compressed)
  end
  if compressed then stored[prefix .. 'precompressed-assets.json'] = 'manifest-1' end
  local env = {Content = content, App = app, Path = function(...) return table.concat({...}, '/') end,
-  table = table, print = function() end}
+  package = {loaded = {}}, table = table, print = function() end}
  local run = assert(load(code, '@production-web-bootstrap', 't', env))()
  run(); assert(copies == 1 and stored[ready]); assert(stored['/app/.www/index.html' .. suffix])
  local initial = stored[ready]
